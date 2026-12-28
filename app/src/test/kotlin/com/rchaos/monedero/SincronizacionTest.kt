@@ -207,7 +207,7 @@ class SincronizacionTest {
 
     @Test fun aperturaYAsignacionEnUsd() = runBlocking {
         val (a, b) = pair()
-        assertEquals(OpeningDefaults(50_00, 5_00), b.wallet.opening.first()); assertNull(b.wallet.lastRate.first())
+        assertEquals(OpeningDefaults(50_00, 5_00), b.wallet.opening.first()); assertNull(b.wallet.suggested.first().rate)
         val id = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA", opening = Exchange(50_00, 950_00, 5_00))
         assertEquals(45_125_00L, b.balance(id))
         b.engine.sync(); a.engine.sync()
@@ -215,11 +215,11 @@ class SincronizacionTest {
         a.wallet.deposit(id, Exchange(20_00, 960_50), ""); a.wallet.withdraw(id, 1_000_00, "")
         a.engine.sync(); b.engine.sync()
         assertTrue(a.outbox().isEmpty()); assertEquals(45_125_00L + 19_210_00 - 1_000_00, b.balance(id))
-        assertNull(b.wallet.movements(id).first().first { !it.isIn }.exchange); assertEquals(960_50L, b.wallet.lastRate.first())
+        assertNull(b.wallet.movements(id).first().first { !it.isIn }.exchange); assertEquals(OpeningDefaults(50_00, 5_00, 960_50), b.wallet.suggested.first())
         rejects("master") { b.auth.saveOpening(OpeningDefaults()) }
-        val d = OpeningDefaults(25_50, 7_50, 960_50); assertEquals(d, a.auth.saveOpening(d)); b.engine.sync(); assertEquals(d, b.wallet.opening.first())
+        val d = OpeningDefaults(25_50, 7_50, 970_00); assertEquals(d, a.auth.saveOpening(d)); b.engine.sync(); assertEquals(d, b.wallet.opening.first()); assertEquals(d, b.wallet.suggested.first())
         // Sin tasa, como guarda una app anterior: se conserva la que habia.
-        a.auth.saveOpening(OpeningDefaults(30_00, 5_00)); b.engine.sync(); assertEquals(OpeningDefaults(30_00, 5_00, 960_50), b.wallet.opening.first())
+        a.auth.saveOpening(OpeningDefaults(30_00, 5_00)); b.engine.sync(); assertEquals(OpeningDefaults(30_00, 5_00, 970_00), b.wallet.opening.first())
         rejects("mayor que cero") { b.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", opening = Exchange(0, 950_00, 5_00)) }
         assertEquals(1, b.wallet.clients.first().size)
     }

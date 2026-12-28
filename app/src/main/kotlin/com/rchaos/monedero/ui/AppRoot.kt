@@ -179,10 +179,10 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("amount/{id}/{isIn}") { e ->
                     val isIn = e.arguments?.getString("isIn") == "true"
-                    val lastRate by vm.wallet.lastRate.collectAsStateWithLifecycle(null)
+                    val suggested by vm.wallet.suggested.collectAsStateWithLifecycle(null)
                     val done = { nav.navigate("receipt") { popUpTo("client/{id}") } }
                     WithClient(nav, vm, e.id()) { c ->
-                        if (isIn) DepositScreen(c, lastRate, ui.busy, ui.error, nav::popBackStack, { ex, note -> vm.deposit(c, ex, note, done) })
+                        if (isIn) suggested?.let { s -> DepositScreen(c, s.rate, ui.busy, ui.error, nav::popBackStack, { ex, note -> vm.deposit(c, ex, note, done) }) }
                         else AmountScreen(c, ui.busy, ui.error, nav::popBackStack, { cents, note -> vm.withdraw(c, cents, note, done) })
                     }
                 }
@@ -216,10 +216,10 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("new/{code}") { e ->
                     val code = e.arguments?.getString("code").orEmpty()
-                    val opening by vm.wallet.opening.collectAsStateWithLifecycle(null); val lastRate by vm.wallet.lastRate.collectAsStateWithLifecycle(null)
+                    val suggested by vm.wallet.suggested.collectAsStateWithLifecycle(null)
                     val pins by produceState<Set<String>?>(null) { value = vm.wallet.pins() }
-                    val o = opening; val taken = pins
-                    if (o != null && taken != null) NewCardScreen(code, o, lastRate, taken, ui.busy, ui.error, nav::popBackStack) { d, ex -> vm.createClient(d, ex, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
+                    val o = suggested; val taken = pins
+                    if (o != null && taken != null) NewCardScreen(code, o, taken, ui.busy, ui.error, nav::popBackStack) { d, ex -> vm.createClient(d, ex, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
                 }
                 composable("taken/{code}?client={client}") { e ->
                     val code = e.arguments?.getString("code").orEmpty(); val target = e.arguments?.getString("client").orEmpty()

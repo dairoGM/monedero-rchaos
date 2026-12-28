@@ -8,7 +8,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos, y teléfono y WhatsApp opcionales. Una tarjeta no puede pertenecer a dos clientes. La app genera un PIN de 4 números para el cliente, que se puede cambiar.
 - **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo en CUP y permite asignar o retirar dinero, con recibo.
 - **USD a CUP:** las entregas se reciben en USD y se acreditan en CUP con la tasa de cambio de ese momento. Al abrir una tarjeta se descuenta además un porcentaje de apertura.
-- **Configuración:** el master define el importe inicial, la tasa de cambio y el porcentaje de apertura que aparecen ya escritos al asignar una tarjeta. Se pueden cambiar en cada asignación.
+- **Configuración:** el master define el importe inicial, la tasa de cambio y el porcentaje de apertura que aparecen ya escritos al asignar una tarjeta. La tasa aparece también al asignar saldo; si no hay ninguna configurada, se propone la última usada. Se pueden cambiar en cada asignación.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.
 - **Usuarios:** una cuenta master y operadores. El master crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.

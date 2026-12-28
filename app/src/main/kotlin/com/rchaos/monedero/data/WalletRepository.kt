@@ -29,6 +29,8 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     val opening: Flow<OpeningDefaults> = combine(dao.metaFlow(SyncEngine.OPENING_USD), dao.metaFlow(SyncEngine.OPENING_FEE), dao.metaFlow(SyncEngine.OPENING_RATE)) { usd, fee, rate ->
         OpeningDefaults().let { OpeningDefaults(usd ?: it.usd, fee ?: it.fee, rate) }
     }
+    /** Valores que aparecen al asignar: sin tasa configurada se propone la ultima usada. */
+    val suggested: Flow<OpeningDefaults> = combine(opening, lastRate) { o, last -> if (o.rate == null) o.copy(rate = last) else o }
     suspend fun keepOpening(d: OpeningDefaults) = dao.putOpening(d)
     fun client(id: String) = dao.client(id)
     fun movements(id: String) = dao.movements(id)

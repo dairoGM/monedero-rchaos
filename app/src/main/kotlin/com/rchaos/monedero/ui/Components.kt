@@ -330,10 +330,6 @@ fun ExchangePanel(ex: Exchange) = Panel(border = C.GoldLine, pad = 12.dp) {
     InfoRow("Se acredita", Money.show(ex.cents), C.Gold)
 }
 
-/** Rellena la tasa con la ultima usada, siempre con un toque: nunca se aplica sola. */
-@Composable
-fun LastRate(rate: Long?, onUse: (String) -> Unit) { if (rate != null) Chip("Usar la última: ${Money.short(rate)}", false) { onUse(Money.typed(rate)) } }
-
 @Composable
 fun Keypad(keyHeight: Dp, onKey: (Char) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     listOf("123", "456", "789", ".0<").forEach { line ->

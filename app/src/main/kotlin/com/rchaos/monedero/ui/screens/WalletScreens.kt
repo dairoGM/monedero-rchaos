@@ -110,7 +110,7 @@ class OpeningForm(usd: String = "", rate: String = "", fee: String = "", tried: 
 }
 
 @Composable
-fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, pins: Set<String>, busy: Boolean, error: String?, onBack: () -> Unit, o: OpeningForm = rememberSaveable(saver = OpeningForm.Saver) { OpeningForm(usd = Money.typed(defaults.usd), rate = defaults.rate?.let(Money::typed).orEmpty(), fee = Money.typed(defaults.fee)) }, onAssign: (ClientData, Exchange) -> Unit) {
+fun NewCardScreen(code: String, defaults: OpeningDefaults, pins: Set<String>, busy: Boolean, error: String?, onBack: () -> Unit, o: OpeningForm = rememberSaveable(saver = OpeningForm.Saver) { OpeningForm(usd = Money.typed(defaults.usd), rate = defaults.rate?.let(Money::typed).orEmpty(), fee = Money.typed(defaults.fee)) }, onAssign: (ClientData, Exchange) -> Unit) {
     val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm(pin = Check.newPin(pins)) }
     f.taken = pins
     val save = { o.tried = true; f.submit { d -> o.exchange?.let { onAssign(d, it) } } }
@@ -133,7 +133,6 @@ fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, pins
         T("Se recibe en USD y se acredita en CUP.", 14, C.Muted); Gap(18.dp)
         Field("Importe recibido", o.usd, { o.usd = it }, "0.00", keyboard = KeyboardType.Decimal, unit = "USD", error = o.usdError, showError = o.tried); Gap(16.dp)
         Field("Tasa de cambio", o.rate, { o.rate = it }, "CUP por cada USD", keyboard = KeyboardType.Decimal, unit = "CUP", error = o.rateError, showError = o.tried)
-        if (o.rate.isEmpty() && lastRate != null) { Gap(8.dp); LastRate(lastRate) { o.rate = it } }
         Gap(16.dp)
         Field("Porcentaje de apertura", o.fee, { o.fee = it }, "0", keyboard = KeyboardType.Decimal, unit = "%", ime = ImeAction.Done, error = o.feeError, showError = o.tried)
         o.exchange?.let { Gap(18.dp); ExchangePanel(it) }
@@ -276,16 +275,18 @@ fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit
     }
 }
 
-/** Asignacion: entra en USD y se acredita en CUP. El teclado escribe en la casilla marcada. */
+/** Asignacion: entra en USD y se acredita en CUP con [defaultRate], que se puede cambiar. El teclado escribe en la casilla marcada. */
 @Composable
-fun DepositScreen(c: ClientRow, lastRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Exchange, String) -> Unit, initialUsd: String = "", initialRate: String = "") {
+fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Exchange, String) -> Unit, initialUsd: String = "") {
     var usd by rememberSaveable { mutableStateOf(initialUsd) }
-    var rate by rememberSaveable { mutableStateOf(initialRate) }
+    var rate by rememberSaveable { mutableStateOf(defaultRate?.let(Money::typed).orEmpty()) }
+    // La primera cifra sustituye la tasa propuesta; con "borrar" se corrige.
+    var proposed by rememberSaveable { mutableStateOf(defaultRate != null) }
     var onRate by rememberSaveable { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf("") }
     val ex = Exchange(Money.parse(usd), Money.parse(rate))
     val ready = ex.cents in 1..Money.MAX_CENTS
-    KeypadPage("Asignar saldo", c, onBack, { if (onRate) rate = Money.press(rate, it) else usd = Money.press(usd, it) }, {
+    KeypadPage("Asignar saldo", c, onBack, { if (onRate) { rate = Money.press(if (proposed && it != '<') "" else rate, it); proposed = false } else usd = Money.press(usd, it) }, {
         when {
             ex.usd == 0L || ex.rate > 0 || onRate -> GoldButton("Asignar" + if (ready) " " + Money.show(ex.cents) else "", { onSave(ex, note) }, enabled = ready, busy = busy)
             else -> GoldButton("Escribir la tasa", { onRate = true })
@@ -295,7 +296,6 @@ fun DepositScreen(c: ClientRow, lastRate: Long?, busy: Boolean, error: String?, 
             KeypadBox("Importe recibido", usd, "USD", !onRate, Modifier.weight(1f)) { onRate = false }
             KeypadBox("Tasa de cambio", rate, "CUP", onRate, Modifier.weight(1f)) { onRate = true }
         }
-        if (rate.isEmpty() && lastRate != null) { Gap(8.dp); LastRate(lastRate) { rate = it } }
         Gap(10.dp)
         if (error != null) Alert(error, "")
         else if (ex.cents > Money.MAX_CENTS) Alert("El importe es demasiado grande", "")
