@@ -84,7 +84,7 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
         val deleting = waiting.filter { it.type == Op.CLIENT_DELETE }.map { it.clientId }.toSet()
         val dirtyCards = waiting.filter { it.type == Op.CARD_ASSIGN }.map { it.clientId }.toSet()
 
-        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt, it.phone.orEmpty(), it.whatsapp.orEmpty(), it.deleted) })
+        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt, it.phone.orEmpty(), it.whatsapp.orEmpty(), it.deleted, it.pin.orEmpty()) })
         // Antes que las tarjetas: una liberada puede venir ya asignada a otro cliente.
         res.clients.filter { it.deleted }.forEach { dao.freeCards(it.id) }
         res.cards.filter { it.clientId !in deleting }.sortedBy { it.active }.forEach { c ->

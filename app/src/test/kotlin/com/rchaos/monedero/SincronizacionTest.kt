@@ -184,6 +184,27 @@ class SincronizacionTest {
         assertTrue(a.outbox().isEmpty()); assertEquals(-50_00, a.balance(id)); assertEquals(-50_00, b.balance(id))
     }
 
+    @Test fun pinDelCliente() = runBlocking {
+        val (a, b) = pair()
+        repeat(50) { assertNull(Check.pin(Check.newPin())) }
+        val used = (0..8999).map { "%04d".format(it) }.toSet(); repeat(20) { assertTrue(Check.newPin(used) >= "9000") }
+        val ana = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA", pin = "0482"); b.engine.sync(); a.engine.sync()
+        assertEquals("0482", a.wallet.client(ana).first()!!.pin); assertEquals(setOf("0482"), a.wallet.pins()); assertTrue(a.wallet.pins(ana).isEmpty())
+        rejects("otro cliente") { a.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", pin = "0482") }
+        rejects("4 números") { a.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", pin = "12") }
+        rejects("master") { b.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "7777") }
+        a.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "7777"); a.engine.sync(); b.engine.sync()
+        assertTrue(a.outbox().isEmpty()); assertEquals("7777", b.wallet.client(ana).first()!!.pin)
+        rejects("genera uno") { a.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "") }
+        // Anterior al PIN: se edita sin ponerselo.
+        a.db.dao().putClients(listOf(ClientEntity("viejo", "Eva", "Paz", true, 1))); a.wallet.updateClient("viejo", "Eva", "Pérez", true, pin = "")
+        assertEquals("", a.wallet.client("viejo").first()!!.pin)
+        // Sin conexion dos telefonos pueden coincidir: no se pierde ninguna alta.
+        a.wallet.createClient("Leo", "Gil", "RC-000003-CCCC", pin = "5555"); val c = b.wallet.createClient("Mía", "Gil", "RC-000004-DDDD", pin = "5555")
+        a.db.dao().dequeue(a.outbox().first { it.clientId == "viejo" }.opId); a.engine.sync(); b.engine.sync(); a.engine.sync()
+        assertTrue(a.outbox().isEmpty() && b.outbox().isEmpty()); assertEquals("5555", a.wallet.client(c).first()!!.pin)
+    }
+
     @Test fun aperturaYAsignacionEnUsd() = runBlocking {
         val (a, b) = pair()
         assertEquals(OpeningDefaults(50_00, 5_00), b.wallet.opening.first()); assertNull(b.wallet.lastRate.first())

@@ -42,14 +42,14 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     }
 
     /** [opening]: primera entrega del cliente, con su % de apertura. */
-    suspend fun createClient(firstName: String, lastName: String, code: String, phone: String = "", whatsapp: String = "", opening: Exchange? = null): String = db.withTransaction {
+    suspend fun createClient(firstName: String, lastName: String, code: String, phone: String = "", whatsapp: String = "", opening: Exchange? = null, pin: String = Check.newPin()): String = db.withTransaction {
         val first = clean(firstName, "el nombre"); val last = clean(lastName, "los apellidos")
         val tel = phone(phone); val wa = phone(whatsapp)
-        requireFree(code)
+        requirePin(pin); requireFree(code)
         val id = UUID.randomUUID().toString(); val now = System.currentTimeMillis()
-        dao.putClients(listOf(ClientEntity(id, first, last, true, now, tel, wa)))
+        dao.putClients(listOf(ClientEntity(id, first, last, true, now, tel, wa, pin = pin)))
         enqueue(Op.CLIENT_CREATE, id, id, "$first $last", "Cliente nuevo", 
-            mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "at" to now))
+            mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "pin" to pin, "at" to now))
         putCard(id, code, "$first $last", now)
         if (opening != null) record(id, true, opening.cents, "", ex = opening)
         id
@@ -63,19 +63,24 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
         putCard(clientId, code, c.name, System.currentTimeMillis())
     }
 
-    suspend fun updateClient(id: String, firstName: String, lastName: String, active: Boolean, phone: String? = null, whatsapp: String? = null) = db.withTransaction {
+    suspend fun updateClient(id: String, firstName: String, lastName: String, active: Boolean, phone: String? = null, whatsapp: String? = null, pin: String? = null) = db.withTransaction {
         requireMaster()
         val c = dao.clientNow(id) ?: throw AppError.Rejected("El cliente no existe")
         // Un nombre guardado antes de existir la validacion no debe impedir desactivar al cliente.
         val first = if (firstName == c.firstName) firstName else clean(firstName, "el nombre")
         val last = if (lastName == c.lastName) lastName else clean(lastName, "los apellidos")
         val tel = phone?.let(::phone) ?: c.phone; val wa = whatsapp?.let(::phone) ?: c.whatsapp
-        if (c.firstName == first && c.lastName == last && c.active == active && c.phone == tel && c.whatsapp == wa) return@withTransaction
-        dao.putClients(listOf(ClientEntity(id, first, last, active, c.createdAt, tel, wa)))
+        // Un cliente anterior al PIN se puede seguir editando sin ponerselo.
+        val code = pin ?: c.pin; if (code != c.pin) requirePin(code, id)
+        if (c.firstName == first && c.lastName == last && c.active == active && c.phone == tel && c.whatsapp == wa && c.pin == code) return@withTransaction
+        dao.putClients(listOf(ClientEntity(id, first, last, active, c.createdAt, tel, wa, pin = code)))
         val what = if (active == c.active) "Datos del cliente" else if (active) "Cliente reactivado" else "Cliente desactivado"
         enqueue(Op.CLIENT_UPDATE, id, id, "$first $last", what, 
-            mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "active" to active))
+            mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "pin" to code, "active" to active))
     }
+
+    suspend fun pins(except: String = ""): Set<String> = dao.pins(except).toSet()
+    private suspend fun requirePin(pin: String, except: String = "") { Check.pin(pin, dao.pins(except))?.let { throw AppError.Rejected(it) } }
 
     /** El cliente desaparece de la app y sus tarjetas quedan libres para otro. */
     suspend fun deleteClient(id: String) = db.withTransaction {

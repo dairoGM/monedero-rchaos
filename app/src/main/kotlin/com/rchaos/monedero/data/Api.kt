@@ -32,7 +32,7 @@ data class AuthDto(val token: String?, val user: UserDto?, val error: String?)
 data class OpResult(val id: String, val ok: Boolean, val error: String?)
 data class ClientDto(
     val id: String, @SerializedName("first_name") val firstName: String, @SerializedName("last_name") val lastName: String,
-    val active: Boolean, @SerializedName("created_at") val createdAt: Long, val phone: String?, val whatsapp: String?, val deleted: Boolean = false
+    val active: Boolean, @SerializedName("created_at") val createdAt: Long, val phone: String?, val whatsapp: String?, val deleted: Boolean = false, val pin: String?
 )
 data class CardDto(val code: String, @SerializedName("client_id") val clientId: String, val active: Boolean, @SerializedName("assigned_at") val assignedAt: Long)
 data class MovementDto(

@@ -3,6 +3,7 @@ package com.rchaos.monedero.data
 import com.rchaos.monedero.BuildConfig
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.security.SecureRandom
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -36,6 +37,7 @@ object CardCode {
 /** Validacion de formularios: devuelve el mensaje para la persona, o null si el dato vale. */
 object Check {
     private val NAME = Regex("[\\p{L}\\p{M}][\\p{L}\\p{M} .'’-]*")
+    private val RANDOM = SecureRandom()
     private val USERNAME = Regex("[a-z0-9._-]+")
 
     fun tidy(s: String) = s.trim().replace(Regex("\\s+"), " ")
@@ -94,6 +96,21 @@ object Check {
         v >= 100_00 -> "Debe ser menor que 100"
         else -> null
     } }
+
+    /** [taken]: los de otros clientes. */
+    fun pin(s: String, taken: Collection<String> = emptyList()): String? = when {
+        s.isEmpty() -> "Escribe un PIN de 4 números o genera uno"
+        !Regex("[0-9]{4}").matches(s) -> "Debe tener 4 números"
+        s in taken -> "Ese PIN ya lo tiene otro cliente"
+        else -> null
+    }
+
+    /** Al azar y sin repetir; si casi todos estan en uso, puede coincidir. */
+    fun newPin(taken: Collection<String> = emptyList()): String {
+        fun one() = "%04d".format(Locale.ROOT, RANDOM.nextInt(10_000))
+        repeat(1000) { val p = one(); if (p !in taken) return p }
+        return one()
+    }
 
     /** Quita espacios, guiones y parentesis. */
     fun digits(s: String) = s.filterNot { it.isWhitespace() || it in "-().\u00A0" }

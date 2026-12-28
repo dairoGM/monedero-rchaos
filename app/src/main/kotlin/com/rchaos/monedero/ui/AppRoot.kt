@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -96,10 +97,10 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
 
     fun createClient(d: ClientData, opening: Exchange, code: String, then: (String) -> Unit) {
         var id = ""
-        run({ then(id) }) { id = wallet.createClient(d.first, d.last, code, d.phone, d.whatsapp, opening); sync.changed() }
+        run({ then(id) }) { id = wallet.createClient(d.first, d.last, code, d.phone, d.whatsapp, opening, d.pin); sync.changed() }
     }
     fun assignCard(id: String, code: String, then: () -> Unit) = run(then) { wallet.assignCard(id, code); sync.changed() }
-    fun updateClient(id: String, d: ClientData, active: Boolean, then: () -> Unit) = run(then) { wallet.updateClient(id, d.first, d.last, active, d.phone, d.whatsapp); sync.changed() }
+    fun updateClient(id: String, d: ClientData, active: Boolean, then: () -> Unit) = run(then) { wallet.updateClient(id, d.first, d.last, active, d.phone, d.whatsapp, d.pin); sync.changed() }
 
     fun deleteClient(id: String) = run { wallet.deleteClient(id); sync.changed() }
 
@@ -216,7 +217,9 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 composable("new/{code}") { e ->
                     val code = e.arguments?.getString("code").orEmpty()
                     val opening by vm.wallet.opening.collectAsStateWithLifecycle(null); val lastRate by vm.wallet.lastRate.collectAsStateWithLifecycle(null)
-                    opening?.let { o -> NewCardScreen(code, o, lastRate, ui.busy, ui.error, nav::popBackStack) { d, ex -> vm.createClient(d, ex, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } } }
+                    val pins by produceState<Set<String>?>(null) { value = vm.wallet.pins() }
+                    val o = opening; val taken = pins
+                    if (o != null && taken != null) NewCardScreen(code, o, lastRate, taken, ui.busy, ui.error, nav::popBackStack) { d, ex -> vm.createClient(d, ex, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
                 }
                 composable("taken/{code}?client={client}") { e ->
                     val code = e.arguments?.getString("code").orEmpty(); val target = e.arguments?.getString("client").orEmpty()
@@ -228,7 +231,9 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                         { nav.navigate("client/${owner.id}") { popUpTo("home") } })
                 }
                 composable("edit/{id}") { e ->
-                    WithClient(nav, vm, e.id()) { c -> EditClientScreen(c, ui.busy, ui.error, nav::popBackStack, { d, on -> vm.updateClient(c.id, d, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }, { vm.deleteClient(c.id) }) }
+                    WithClient(nav, vm, e.id()) { c ->
+                        val taken by produceState(emptySet<String>()) { value = vm.wallet.pins(c.id) }
+                        EditClientScreen(c, taken, ui.busy, ui.error, nav::popBackStack, { d, on -> vm.updateClient(c.id, d, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }, { vm.deleteClient(c.id) }) }
                 }
                 composable("users") {
                     val life = LocalLifecycleOwner.current

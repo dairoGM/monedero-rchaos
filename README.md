@@ -5,7 +5,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 ## Qué hace
 
 - **Leer tarjetas:** QR o código de barras con la cámara, con linterna, o el código escrito a mano. Funciona sin conexión. Suena distinto si la tarjeta ya tiene cliente, si está libre o si el código no es de RCHAO'S.
-- **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos, y teléfono y WhatsApp opcionales. Una tarjeta no puede pertenecer a dos clientes.
+- **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos, y teléfono y WhatsApp opcionales. Una tarjeta no puede pertenecer a dos clientes. La app genera un PIN de 4 números para el cliente, que se puede cambiar.
 - **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo en CUP y permite asignar o retirar dinero, con recibo.
 - **USD a CUP:** las entregas se reciben en USD y se acreditan en CUP con la tasa de cambio de ese momento. Al abrir una tarjeta se descuenta además un porcentaje de apertura.
 - **Configuración:** el master define el importe inicial, la tasa de cambio y el porcentaje de apertura que aparecen ya escritos al asignar una tarjeta. Se pueden cambiar en cada asignación.
@@ -61,6 +61,7 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Las asignaciones posteriores no llevan porcentaje: importe en USD × tasa.
 - Los retiros y los saldos van siempre en CUP.
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
+- El PIN identifica al cliente: se ve en su ficha y quien atiende lo compara a mano. Los retiros no lo piden. Después de asignar la tarjeta, solo el master lo cambia.
 - Al eliminar un cliente, sus tarjetas quedan libres para otro. El saldo se pierde. Sus movimientos se conservan en el servidor, pero no se ven en la app.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
 - Operadores y master asignan y retiran saldo y registran clientes. Solo el master edita clientes, cambia tarjetas y gestiona usuarios.

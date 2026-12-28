@@ -23,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 
 private const val H = 3_600_000L
 private val now = System.currentTimeMillis()
-private val yan = ClientRow("1", "Yaneisy", "Morales Peña", true, now, "RC-000148-7K2M", now - 300 * H, 4500_00, "+5353676370", "+5353676370")
+private val yan = ClientRow("1", "Yaneisy", "Morales Peña", true, now, "RC-000148-7K2M", now - 300 * H, 4500_00, "+5353676370", "+5353676370", "4827")
 private fun mv(id: String, isIn: Boolean, cents: Long, ago: Long, st: Int = 0, by: String = "Lisandra Gómez") = MovementEntity(id, "1", yan.cardCode, isIn, cents, "", now - ago * H, by, st)
 private val lines = withBalance(listOf(mv("5", false, 850_00, 0, 1), mv("4", false, 1150_00, 24, by = "Ernesto Ruiz"), mv("3", true, 5000_00, 96).copy(usd = 5_00, rate = 1000_00), mv("2", false, 500_00, 190, by = "Ernesto Ruiz"), mv("1", true, 2000_00, 312).copy(usd = 2_50, rate = 842_00, fee = 5_00)))
 private val clients = listOf(
@@ -43,7 +43,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "04-inicio" to { bar("home") { HomeScreen(home, {}, {}) } },
     "05-inicio-operador" to { bar("home", false) { HomeScreen(home.copy(online = true, rejected = 1, negatives = 1, isMaster = false, totals = DayTotals(1_345_125_00, 45_125_00)), {}, {}) } },
     "06-lector" to { ScannerScreen("Leer tarjeta", {}, {}, camera = { _, _ -> }) },
-    "07-tarjeta-nueva" to { NewCardScreen("RC-000152-Q9XD", OpeningDefaults(rate = 950_00), 950_00, false, null, {}) { _, _ -> } },
+    "07-tarjeta-nueva" to { NewCardScreen("RC-000152-Q9XD", OpeningDefaults(rate = 950_00), 950_00, emptySet(), false, null, {}) { _, _ -> } },
     "08-tarjeta-ocupada" to { CardTakenScreen("RC-000131-M4TR", false, clients[2], {}, {}, {}) },
     "09-cliente" to { bar("clients") { ClientScreen(yan, lines, true, {}, {}) } },
     "10-cliente-negativo" to { bar("clients") { ClientScreen(yan.copy(balance = -40_00, cardCode = null), emptyList(), false, {}, {}) } },
@@ -51,7 +51,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "13-asignar" to { DepositScreen(yan, 950_00, false, null, {}, { _, _ -> }, "50") },
     "14-recibo" to { ReceiptScreen(Receipt(mv("5", false, 1200_00, 0, 1), yan, 4500_00), false, {}, {}) },
     "15-historial" to { HistoryScreen(yan, lines) {} }, "16-clientes" to { bar("clients") { ClientsScreen(clients) {} } },
-    "17-editar-cliente" to { EditClientScreen(yan, false, null, {}, { _, _ -> }, {}, {}) },
+    "17-editar-cliente" to { EditClientScreen(yan, emptySet(), false, null, {}, { _, _ -> }, {}, {}) },
     "18-usuarios" to { bar("users") { UsersScreen(UsersState(users), {}, {}, {}) } }, "19-usuario" to { UserFormScreen(null, false, false, null, {}) { _, _, _, _, _ -> } },
     "20-sincronizar" to { bar("sync") { SyncScreen(SyncState(online = false), now, queue) {} } },
     "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _ -> }, "50", "950") },

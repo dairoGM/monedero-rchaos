@@ -1,6 +1,8 @@
 package com.rchaos.monedero
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.room.Room
@@ -64,19 +66,20 @@ class RecorridoTest {
         see("Usa solo letras"); see("Escribe los apellidos"); see("entre 6 y 15"); shot("23-cliente-errores")
         type("Nombre", "Yaneisy"); type("Apellidos", "Morales Peña"); type("Teléfono (opcional)", "+53 5367 6370"); tap("WhatsApp es el mismo número"); tap("Asignar tarjeta")
         see("Escribe la tasa de cambio"); wait(hasContentDescription("Importe recibido") and hasText("50"))
+        wait(hasContentDescription("PIN") and SemanticsMatcher("PIN de 4 números") { n -> n.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty().matches(Regex("[0-9]{4}")) }); type("PIN", "48"); see("Debe tener 4 números"); shot("30-pin"); type("PIN", "4827")
         type("Tasa de cambio", "950"); see("45,125.00 CUP"); see("−2.50 USD"); shot("28-apertura"); tap("Asignar tarjeta")
-        see("Teléfono y WhatsApp"); see("+5353676370"); see("Apertura"); see("50.00 USD a 950, −5 %"); see("45,125.00")
+        see("Teléfono y WhatsApp"); see("+5353676370"); see("••••"); icon("Mostrar PIN"); see("4827"); shot("31-ficha-pin"); icon("Ocultar PIN"); see("••••"); see("Apertura"); see("50.00 USD a 950, −5 %"); see("45,125.00")
         tap("Asignar saldo"); keys("20"); tap("Escribir la tasa"); tap("Usar la última: 950"); tap("Asignar 19,000.00 CUP")
         see("Saldo asignado"); see("1 USD = 950 CUP"); tap("Volver al cliente"); see("64,125.00")
         tap("Retirar"); keys("70000"); see("Saldo insuficiente"); repeat(5) { icon("Borrar") }; keys("300.50"); tap("Retirar 300.50 CUP")
         see("Retiro registrado"); see("63,824.50"); see("Sincronizado"); tap("Volver al cliente"); see("63,824.50")
         tap("Ver historial"); see("Total retirado"); tap("Asignaciones"); see("+19,000.00 CUP"); icon("Volver")
-        icon("Editar cliente"); tap("Cambiar tarjeta"); code("RC-000200-ABCD"); see("deja de servir"); tap("Asignar")
+        icon("Editar cliente"); wait(hasContentDescription("PIN") and hasText("4827")); type("PIN", "9135"); tap("Guardar cambios"); see("Saldo disponible"); icon("Mostrar PIN"); see("9135"); icon("Editar cliente"); tap("Cambiar tarjeta"); code("RC-000200-ABCD"); see("deja de servir"); tap("Asignar")
         see("RC-000200-ABCD"); see("63,824.50")
         icon("Leer tarjeta"); code("RC-000148-7K2M"); see("Esta tarjeta ya no sirve"); heard(CardSound.Free, CardSound.Foreign); tap("Ver ese cliente"); see("63,824.50")
         icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); heard(CardSound.Assigned)
         tap("Clientes"); see("1 cliente activo"); tap("Nuevo"); icon("Volver")
-        icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); type("Nombre", "Osmany"); type("Apellidos", "Rivero"); type("Tasa de cambio", "950"); tap("Asignar tarjeta")
+        icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); type("Nombre", "Osmany"); type("Apellidos", "Rivero"); type("PIN", "9135"); see("ya lo tiene otro cliente"); tap("Generar otro PIN"); type("Tasa de cambio", "950"); tap("Asignar tarjeta")
         see("Osmany Rivero"); icon("Editar cliente"); tap("Eliminar cliente"); see("45,125.00 CUP de saldo, que se pierden"); see("RC-000400-ABCD queda libre"); tap("Eliminar")
         see("1 cliente activo"); icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); icon("Volver")
         tap("Usuarios"); see("Lisandra Gómez"); see("0 usuarios conectados ahora"); see("Aún no se ha conectado"); tap("Nuevo")

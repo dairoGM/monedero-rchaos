@@ -21,7 +21,9 @@ data class ClientEntity(
     @PrimaryKey val id: String, val firstName: String, val lastName: String, val active: Boolean, val createdAt: Long,
     @ColumnInfo(defaultValue = "") val phone: String = "", @ColumnInfo(defaultValue = "") val whatsapp: String = "",
     /** Se conserva la fila para los totales, pero no se muestra. */
-    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
+    /** Vacio en los clientes anteriores a la version 1.6. */
+    @ColumnInfo(defaultValue = "") val pin: String = ""
 )
 
 @Entity(tableName = "cards", indices = [Index("clientId")])
@@ -52,7 +54,7 @@ data class MetaEntity(@PrimaryKey val key: String, val value: Long)
 
 data class ClientRow(
     val id: String, val firstName: String, val lastName: String, val active: Boolean, val createdAt: Long,
-    val cardCode: String?, val cardAt: Long?, val balance: Long, val phone: String = "", val whatsapp: String = ""
+    val cardCode: String?, val cardAt: Long?, val balance: Long, val phone: String = "", val whatsapp: String = "", val pin: String = ""
 ) {
     val name get() = "$firstName $lastName"
 }
@@ -60,7 +62,7 @@ data class ClientRow(
 data class RecentRow(val id: String, val clientId: String, val name: String, val isIn: Boolean, val cents: Long, val at: Long, val status: Int)
 data class DayTotals(val totalIn: Long, val totalOut: Long)
 
-private const val CLIENT_ROW = """SELECT c.id, c.firstName, c.lastName, c.active, c.createdAt, c.phone, c.whatsapp, k.code AS cardCode, k.assignedAt AS cardAt,
+private const val CLIENT_ROW = """SELECT c.id, c.firstName, c.lastName, c.active, c.createdAt, c.phone, c.whatsapp, c.pin, k.code AS cardCode, k.assignedAt AS cardAt,
     COALESCE((SELECT SUM(CASE WHEN m.isIn THEN m.cents ELSE -m.cents END) FROM movements m WHERE m.clientId = c.id AND m.status < 2), 0) AS balance
     FROM clients c LEFT JOIN cards k ON k.clientId = c.id AND k.active = 1"""
 
@@ -70,6 +72,8 @@ interface WalletDao {
     fun clients(): Flow<List<ClientRow>>
     @Query("$CLIENT_ROW WHERE c.id = :id AND c.deleted = 0") fun client(id: String): Flow<ClientRow?>
     @Query("$CLIENT_ROW WHERE c.id = :id AND c.deleted = 0") suspend fun clientNow(id: String): ClientRow?
+    /** Los PIN de los demas clientes. */
+    @Query("SELECT pin FROM clients WHERE pin <> '' AND deleted = 0 AND id <> :except") suspend fun pins(except: String): List<String>
     @Query("SELECT * FROM cards WHERE code = :code") suspend fun card(code: String): CardEntity?
     @Query("SELECT * FROM movements WHERE clientId = :id ORDER BY at DESC, id DESC") fun movements(id: String): Flow<List<MovementEntity>>
     @Query("""SELECT m.id, m.clientId, c.firstName || ' ' || c.lastName AS name, m.isIn, m.cents, m.at, m.status
@@ -115,8 +119,9 @@ class Redownload : AutoMigrationSpec {
     override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL("DELETE FROM meta WHERE `key` = '${SyncEngine.CURSOR}'")
 }
 
-@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 4,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = Redownload::class), AutoMigration(from = 3, to = 4, spec = Redownload::class)])
+@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 5,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = Redownload::class), AutoMigration(from = 3, to = 4, spec = Redownload::class),
+        AutoMigration(from = 4, to = 5, spec = Redownload::class)])
 abstract class WalletDb : RoomDatabase() {
     abstract fun dao(): WalletDao
 }

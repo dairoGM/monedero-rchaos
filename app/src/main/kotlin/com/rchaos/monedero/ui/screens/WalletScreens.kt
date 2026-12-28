@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -109,8 +110,9 @@ class OpeningForm(usd: String = "", rate: String = "", fee: String = "", tried: 
 }
 
 @Composable
-fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, o: OpeningForm = rememberSaveable(saver = OpeningForm.Saver) { OpeningForm(usd = Money.typed(defaults.usd), rate = defaults.rate?.let(Money::typed).orEmpty(), fee = Money.typed(defaults.fee)) }, onAssign: (ClientData, Exchange) -> Unit) {
-    val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm() }
+fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, pins: Set<String>, busy: Boolean, error: String?, onBack: () -> Unit, o: OpeningForm = rememberSaveable(saver = OpeningForm.Saver) { OpeningForm(usd = Money.typed(defaults.usd), rate = defaults.rate?.let(Money::typed).orEmpty(), fee = Money.typed(defaults.fee)) }, onAssign: (ClientData, Exchange) -> Unit) {
+    val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm(pin = Check.newPin(pins)) }
+    f.taken = pins
     val save = { o.tried = true; f.submit { d -> o.exchange?.let { onAssign(d, it) } } }
     Page(bottom = {
         T("La tarjeta queda ligada solo a este cliente.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
@@ -124,6 +126,9 @@ fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, busy
         }
         Gap(26.dp); H("¿A quién se la asignas?", 20); Gap(18.dp)
         ClientFields(f, ImeAction.Next)
+        Gap(28.dp); H("PIN del cliente", 20); Gap(6.dp)
+        T("Lo generó la app y puedes cambiarlo. Dáselo al cliente: sirve para comprobar que la tarjeta es suya.", 14, C.Muted); Gap(18.dp)
+        PinField(f)
         Gap(28.dp); H("Saldo de apertura", 20); Gap(6.dp)
         T("Se recibe en USD y se acredita en CUP.", 14, C.Muted); Gap(18.dp)
         Field("Importe recibido", o.usd, { o.usd = it }, "0.00", keyboard = KeyboardType.Decimal, unit = "USD", error = o.usdError, showError = o.tried); Gap(16.dp)
@@ -136,30 +141,41 @@ fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, busy
     }
 }
 
-data class ClientData(val first: String, val last: String, val phone: String = "", val whatsapp: String = "")
+data class ClientData(val first: String, val last: String, val phone: String = "", val whatsapp: String = "", val pin: String = "")
 
-class ClientForm(first: String = "", last: String = "", phone: String = "", whatsapp: String = "", same: Boolean = false, tried: Boolean = false) {
+class ClientForm(first: String = "", last: String = "", phone: String = "", whatsapp: String = "", same: Boolean = false, tried: Boolean = false, pin: String = "", private val old: String? = null) {
     var first by mutableStateOf(first); var last by mutableStateOf(last)
     var phone by mutableStateOf(phone); var whatsapp by mutableStateOf(whatsapp)
     /** WhatsApp usa el mismo numero que el telefono. */
     var same by mutableStateOf(same)
     var tried by mutableStateOf(tried)
+    var pin by mutableStateOf(pin)
+    /** Los PIN de los demas clientes. */
+    var taken: Set<String> = emptySet()
+    /** El guardado no se revisa: un cliente anterior al PIN se puede editar sin ponerselo. */
+    val pinError get() = if (pin == old) null else Check.pin(pin, taken)
     val firstError get() = Check.name(first, "el nombre")
     val lastError get() = Check.name(last, "los apellidos")
     val phoneError get() = Check.phone(phone) ?: if (same && phone.isBlank()) "Escribe el teléfono o desmarca la casilla" else null
     val whatsappError get() = if (same) null else Check.phone(whatsapp)
-    val data get() = ClientData(Check.tidy(first), Check.tidy(last), Check.digits(phone), Check.digits(if (same) phone else whatsapp))
+    val data get() = ClientData(Check.tidy(first), Check.tidy(last), Check.digits(phone), Check.digits(if (same) phone else whatsapp), pin)
 
     fun submit(save: (ClientData) -> Unit) {
         tried = true
-        if (listOf(firstError, lastError, phoneError, whatsappError).all { it == null }) save(data)
+        if (listOf(firstError, lastError, phoneError, whatsappError, pinError).all { it == null }) save(data)
     }
 
     companion object {
-        fun of(c: ClientRow) = ClientForm(c.firstName, c.lastName, c.phone, c.whatsapp, c.phone.isNotEmpty() && c.phone == c.whatsapp)
-        val Saver = listSaver<ClientForm, Any>({ listOf(it.first, it.last, it.phone, it.whatsapp, it.same, it.tried) },
-            { ClientForm(it[0] as String, it[1] as String, it[2] as String, it[3] as String, it[4] as Boolean, it[5] as Boolean) })
+        fun of(c: ClientRow) = ClientForm(c.firstName, c.lastName, c.phone, c.whatsapp, c.phone.isNotEmpty() && c.phone == c.whatsapp, pin = c.pin, old = c.pin)
+        val Saver = listSaver<ClientForm, Any?>({ listOf(it.first, it.last, it.phone, it.whatsapp, it.same, it.tried, it.pin, it.old) },
+            { ClientForm(it[0] as String, it[1] as String, it[2] as String, it[3] as String, it[4] as Boolean, it[5] as Boolean, it[6] as String, it[7] as? String) })
     }
+}
+
+@Composable
+fun PinField(f: ClientForm) {
+    Field("PIN", f.pin, { v -> f.pin = v.filter { it in '0'..'9' }.take(4) }, "4 números", keyboard = KeyboardType.Number, error = f.pinError, showError = f.tried || f.pin.length == 4); Gap(8.dp)
+    Chip(if (f.pin.isEmpty()) "Generar PIN" else "Generar otro PIN", false) { f.pin = Check.newPin(f.taken + f.pin) }
 }
 
 @Composable
@@ -212,9 +228,10 @@ fun ClientScreen(c: ClientRow, lines: List<Line>, isMaster: Boolean, onBack: () 
             GhostButton("Asignar saldo", { go("amount/${c.id}/true") }, Modifier.weight(1f), Ic.Down)
         }
     }
-    if (c.phone.isNotEmpty() || c.whatsapp.isNotEmpty()) {
-        Gap(14.dp)
-        Panel(pad = 12.dp) {
+    Gap(14.dp)
+    Panel(pad = 12.dp) {
+        PinRow(c.pin)
+        if (c.phone.isNotEmpty() || c.whatsapp.isNotEmpty()) {
             if (c.phone == c.whatsapp) InfoRow("Teléfono y WhatsApp", c.phone)
             else { if (c.phone.isNotEmpty()) InfoRow("Teléfono", c.phone); if (c.whatsapp.isNotEmpty()) InfoRow("WhatsApp", c.whatsapp) }
         }
@@ -227,6 +244,16 @@ fun ClientScreen(c: ClientRow, lines: List<Line>, isMaster: Boolean, onBack: () 
     }
     if (lines.isEmpty()) T("Aún no tiene movimientos.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
     lines.take(3).forEach { MovementLine(it.m.isIn, titleOf(it.m), it.m.withExchange(Dates.dayTime(it.m.at)), it.m.cents, it.balance, it.m.status) }
+}
+
+/** Oculto hasta tocarlo: quien atiende lo pregunta y despues lo compara. */
+@Composable
+private fun PinRow(pin: String) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        T("PIN", 14, C.Muted); T(if (pin.isEmpty()) "Sin PIN" else if (visible) pin else "••••", 15, if (pin.isEmpty()) C.Muted else C.Text, W6, Modifier.weight(1f), TextAlign.End)
+        if (pin.isNotEmpty()) IconBtn(Ic.Eye, if (visible) "Ocultar PIN" else "Mostrar PIN", { visible = !visible }, Modifier.offset(x = 12.dp), tint = if (visible) C.Gold else C.Muted)
+    }
 }
 
 /** Retiro, en CUP. */

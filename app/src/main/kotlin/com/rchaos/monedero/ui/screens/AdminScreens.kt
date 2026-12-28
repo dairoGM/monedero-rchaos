@@ -92,14 +92,15 @@ fun ClientsScreen(clients: List<ClientRow>, go: (String) -> Unit) {
 }
 
 @Composable
-fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (ClientData, Boolean) -> Unit, onChangeCard: () -> Unit, onDelete: () -> Unit) {
+fun EditClientScreen(c: ClientRow, pins: Set<String>, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (ClientData, Boolean) -> Unit, onChangeCard: () -> Unit, onDelete: () -> Unit) {
     var askDelete by remember { mutableStateOf(false) }
     val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm.of(c) }
-    val saved = ClientData(c.firstName, c.lastName, c.phone, c.whatsapp)
+    f.taken = pins
+    val saved = ClientData(c.firstName, c.lastName, c.phone, c.whatsapp, c.pin)
     var ask by remember { mutableStateOf(false) }
     Page(bottom = { GoldButton("Guardar cambios", { f.submit { onSave(it, c.active) } }, enabled = f.data != saved, busy = busy) }) {
         Header("Editar cliente", onBack); Gap(10.dp)
-        ClientFields(f)
+        ClientFields(f, ImeAction.Next); Gap(16.dp); PinField(f)
         ErrorLine(error); Gap(24.dp); H("Tarjeta", 16); Gap(12.dp)
         Panel {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

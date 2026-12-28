@@ -115,6 +115,15 @@ assert.deepEqual([r.clients.find(x => x.id === e1)].map(x => [x.deleted, x.activ
 r = await sync(M.token, [op('client_update', { id: e1, first_name: 'Eva', last_name: 'Paz', active: true })]); assert.match(r.results[0].error, /eliminado/); assert.equal(r.movements.filter(x => x.client_id === e1).length, 1);
 ok('eliminar cliente: solo el master, libera sus tarjetas y conserva los movimientos');
 
+const p1 = id(), p2 = id(), alta = (i, pin) => op('client_create', { id: i, first_name: 'Pía', last_name: 'Sol', pin });
+const cambia = (pin, i = p1) => op('client_update', { id: i, first_name: 'Pía', last_name: 'Sol', active: true, pin });
+const pin = async i => (await sync(O.token)).clients.find(x => x.id === i).pin;
+r = await sync(O.token, [alta(p1, '0482'), alta(p2), alta(id(), '12a4'), alta(id(), '12345'), cambia('1111')]);
+assert.deepEqual(r.results.map(x => x.ok), [true, true, false, false, false]); assert.equal(await pin(p1), '0482'); assert.equal(await pin(p2), null);
+r = await sync(M.token, [cambia(undefined), cambia('')]); assert.ok(r.results.every(x => x.ok)); assert.equal(await pin(p1), '0482');
+r = await sync(M.token, [cambia('9001'), cambia('9001', p2)]); assert.ok(r.results.every(x => x.ok)); assert.deepEqual([await pin(p1), await pin(p2)], ['9001', '9001']);
+ok('PIN de 4 números; solo el master lo cambia; una app anterior no lo borra');
+
 const lista = async () => Object.fromEntries((await rpc('app_list_users', { p_token: M.token })).map(x => [x.username, x]));
 assert.deepEqual([(await lista()).oper.online, (await lista()).oper.seen_ago], [false, null]);
 const O2 = await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper' });
