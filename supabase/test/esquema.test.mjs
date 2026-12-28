@@ -99,6 +99,17 @@ assert.equal(r.settings.opening_usd_cents, 5000);
 await rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 750, p_opening_usd_cents: 2550 }); assert.deepEqual((await sync(O.token)).settings, { opening_fee_bp: 750, opening_usd_cents: 2550 });
 ok('USD a CUP con tasa y apertura; el servidor repite la cuenta; configuración solo del master');
 
+const e1 = id(), e2 = id(), viejo = mov(e1, 'in', 5000);
+r = await sync(M.token, [op('client_create', { id: e1, first_name: 'Eva', last_name: 'Paz' }), op('card_assign', { code: 'RC-000050-EEEE', client_id: e1 }), op('card_assign', { code: 'RC-000051-EEEE', client_id: e1 }), viejo]); assert.ok(r.results.every(x => x.ok));
+const antes = r.cursor;
+r = await sync(O.token, [op('client_delete', { id: e1 })]); assert.match(r.results[0].error, /master/);
+r = await sync(M.token, [op('client_delete', { id: id() }), op('client_delete', { id: e1, at: Date.now() }), op('client_delete', { id: e1, at: Date.now() })]); assert.deepEqual(r.results.map(x => x.ok), [false, true, true]);
+r = await sync(O.token, [op('client_create', { id: e2, first_name: 'Leo', last_name: 'Gil' }), op('card_assign', { code: 'RC-000051-EEEE', client_id: e2 }), op('card_assign', { code: 'RC-000050-EEEE', client_id: e1 }), mov(e1, 'out', 100), viejo], antes);
+assert.deepEqual(r.results.map(x => x.ok), [true, true, false, false, true]); assert.match(r.results[3].error, /eliminado/);
+assert.deepEqual([r.clients.find(x => x.id === e1)].map(x => [x.deleted, x.active]), [[true, false]]); assert.equal(r.cards.find(x => x.code === 'RC-000051-EEEE').client_id, e2);
+r = await sync(M.token, [op('client_update', { id: e1, first_name: 'Eva', last_name: 'Paz', active: true })]); assert.match(r.results[0].error, /eliminado/); assert.equal(r.movements.filter(x => x.client_id === e1).length, 1);
+ok('eliminar cliente: solo el master, libera sus tarjetas y conserva los movimientos');
+
 const lista = async () => Object.fromEntries((await rpc('app_list_users', { p_token: M.token })).map(x => [x.username, x]));
 assert.deepEqual([(await lista()).oper.online, (await lista()).oper.seen_ago], [false, null]);
 const O2 = await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper' });

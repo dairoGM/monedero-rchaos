@@ -86,9 +86,9 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
     fun logout() { auth.logout(); clearError() }
 
     fun resolve(code: String, then: (CardLookup) -> Unit) = viewModelScope.launch {
-        // Si parece libre, antes se comprueba que otro telefono no la haya asignado ya.
-        var r = wallet.lookup(code)
-        if (r == CardLookup.Free) { sync.freshen(); r = wallet.lookup(code) } else sync.request()
+        // Otro telefono puede haberla asignado, o liberado y dado a otro cliente.
+        sync.freshen(if (wallet.lookup(code) == CardLookup.Free) 4000 else 2500)
+        val r = wallet.lookup(code)
         // Una tarjeta anulada suena como un codigo que no sirve.
         sounds.play(when (r) { is CardLookup.Owned -> CardSound.Assigned; CardLookup.Free -> CardSound.Free; is CardLookup.Retired -> CardSound.Foreign })
         then(r)
@@ -100,6 +100,8 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
     }
     fun assignCard(id: String, code: String, then: () -> Unit) = run(then) { wallet.assignCard(id, code); sync.changed() }
     fun updateClient(id: String, d: ClientData, active: Boolean, then: () -> Unit) = run(then) { wallet.updateClient(id, d.first, d.last, active, d.phone, d.whatsapp); sync.changed() }
+
+    fun deleteClient(id: String) = run { wallet.deleteClient(id); sync.changed() }
 
     fun deposit(c: ClientRow, ex: Exchange, note: String, then: () -> Unit) = run(then) {
         val r = wallet.deposit(c.id, ex, note)
@@ -168,17 +170,17 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("client/{id}") { e ->
                     val lines by remember { vm.wallet.movements(e.id()).map(::withBalance) }.collectAsStateWithLifecycle(emptyList())
-                    WithClient(vm, e.id()) { ClientScreen(it, lines, me.isMaster, nav::popBackStack, go) }
+                    WithClient(nav, vm, e.id()) { ClientScreen(it, lines, me.isMaster, nav::popBackStack, go) }
                 }
                 composable("history/{id}") { e ->
                     val lines by remember { vm.wallet.movements(e.id()).map(::withBalance) }.collectAsStateWithLifecycle(emptyList())
-                    WithClient(vm, e.id()) { HistoryScreen(it, lines, nav::popBackStack) }
+                    WithClient(nav, vm, e.id()) { HistoryScreen(it, lines, nav::popBackStack) }
                 }
                 composable("amount/{id}/{isIn}") { e ->
                     val isIn = e.arguments?.getString("isIn") == "true"
                     val lastRate by vm.wallet.lastRate.collectAsStateWithLifecycle(null)
                     val done = { nav.navigate("receipt") { popUpTo("client/{id}") } }
-                    WithClient(vm, e.id()) { c ->
+                    WithClient(nav, vm, e.id()) { c ->
                         if (isIn) DepositScreen(c, lastRate, ui.busy, ui.error, nav::popBackStack, { ex, note -> vm.deposit(c, ex, note, done) })
                         else AmountScreen(c, ui.busy, ui.error, nav::popBackStack, { cents, note -> vm.withdraw(c, cents, note, done) })
                     }
@@ -205,7 +207,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                         }, ui.error, { vm.sounds.play(CardSound.Foreign) })
                     }
                     val code = free
-                    if (code != null && target != null) WithClient(vm, target) { c ->
+                    if (code != null && target != null) WithClient(nav, vm, target) { c ->
                         Confirm("¿Asignar $code?", if (c.cardCode == null) "Será la tarjeta de ${c.name}." else "Será la tarjeta de ${c.name}. La anterior, ${c.cardCode}, deja de servir y no se puede volver a usar.", "Asignar", {
                             free = null; vm.assignCard(target, code) { nav.navigate("client/$target") { popUpTo("home") } }
                         }, { free = null; round++ })
@@ -226,7 +228,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                         { nav.navigate("client/${owner.id}") { popUpTo("home") } })
                 }
                 composable("edit/{id}") { e ->
-                    WithClient(vm, e.id()) { c -> EditClientScreen(c, ui.busy, ui.error, nav::popBackStack, { d, on -> vm.updateClient(c.id, d, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }) }
+                    WithClient(nav, vm, e.id()) { c -> EditClientScreen(c, ui.busy, ui.error, nav::popBackStack, { d, on -> vm.updateClient(c.id, d, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }, { vm.deleteClient(c.id) }) }
                 }
                 composable("users") {
                     val life = LocalLifecycleOwner.current
@@ -260,7 +262,12 @@ private fun NavHostController.open(route: String) = navigate(route) {
 }
 
 @Composable
-private fun WithClient(vm: AppViewModel, id: String, content: @Composable (ClientRow) -> Unit) {
+private fun WithClient(nav: NavHostController, vm: AppViewModel, id: String, content: @Composable (ClientRow) -> Unit) {
     val c by remember(id) { vm.wallet.client(id) }.collectAsStateWithLifecycle(null)
+    // Si lo eliminan, aqui o en otro telefono, su pantalla se cierra.
+    var seen by remember(id) { mutableStateOf(false) }
+    val gone = c == null && seen
+    LaunchedEffect(c) { if (c != null) seen = true }
+    LaunchedEffect(gone) { if (gone) nav.open("clients") }
     c?.let { content(it) } ?: Box(Modifier.fillMaxSize().background(C.Bg))
 }

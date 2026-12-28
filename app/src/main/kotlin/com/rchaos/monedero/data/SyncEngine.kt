@@ -80,11 +80,14 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
             }
         }
         val waiting = dao.pending()
-        val dirtyClients = waiting.filter { it.type == Op.CLIENT_CREATE || it.type == Op.CLIENT_UPDATE }.map { it.clientId }.toSet()
+        val dirtyClients = waiting.filter { it.type == Op.CLIENT_CREATE || it.type == Op.CLIENT_UPDATE || it.type == Op.CLIENT_DELETE }.map { it.clientId }.toSet()
+        val deleting = waiting.filter { it.type == Op.CLIENT_DELETE }.map { it.clientId }.toSet()
         val dirtyCards = waiting.filter { it.type == Op.CARD_ASSIGN }.map { it.clientId }.toSet()
 
-        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt, it.phone.orEmpty(), it.whatsapp.orEmpty()) })
-        res.cards.sortedBy { it.active }.forEach { c ->
+        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt, it.phone.orEmpty(), it.whatsapp.orEmpty(), it.deleted) })
+        // Antes que las tarjetas: una liberada puede venir ya asignada a otro cliente.
+        res.clients.filter { it.deleted }.forEach { dao.freeCards(it.id) }
+        res.cards.filter { it.clientId !in deleting }.sortedBy { it.active }.forEach { c ->
             // Un cambio de tarjeta aun sin enviar manda sobre la tarjeta que conoce el servidor.
             val active = c.active && c.clientId !in dirtyCards
             if (active) dao.retireCards(c.clientId, c.code)
@@ -109,6 +112,7 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
 object Op {
     const val CLIENT_CREATE = "client_create"
     const val CLIENT_UPDATE = "client_update"
+    const val CLIENT_DELETE = "client_delete"
     const val CARD_ASSIGN = "card_assign"
     const val MOVEMENT = "movement"
 }

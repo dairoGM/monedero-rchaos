@@ -92,7 +92,8 @@ fun ClientsScreen(clients: List<ClientRow>, go: (String) -> Unit) {
 }
 
 @Composable
-fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (ClientData, Boolean) -> Unit, onChangeCard: () -> Unit) {
+fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (ClientData, Boolean) -> Unit, onChangeCard: () -> Unit, onDelete: () -> Unit) {
+    var askDelete by remember { mutableStateOf(false) }
     val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm.of(c) }
     val saved = ClientData(c.firstName, c.lastName, c.phone, c.whatsapp)
     var ask by remember { mutableStateOf(false) }
@@ -111,7 +112,12 @@ fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> 
         Gap(12.dp)
         if (c.active) GhostButton("Desactivar cliente", { ask = true }, icon = Ic.Ban, color = C.Out, border = androidx.compose.ui.graphics.Color.Transparent, enabled = !busy)
         else GhostButton("Reactivar cliente", { onSave(saved, true) }, icon = Ic.Check, color = C.In, enabled = !busy)
+        Gap(8.dp); GhostButton("Eliminar cliente", { askDelete = true }, icon = Ic.Trash, color = C.Out, border = C.OutLine, enabled = !busy)
     }
+    if (askDelete) Confirm("¿Eliminar a ${c.name}?", listOfNotNull(
+        if (c.balance > 0) "Tiene ${Money.show(c.balance)} de saldo, que se pierden." else null,
+        "Desaparece de la app con su historial" + (c.cardCode?.let { ", y su tarjeta $it queda libre para otro cliente" } ?: "") + ".", "No se puede deshacer.").joinToString("\n\n"),
+        "Eliminar", { askDelete = false; onDelete() }, { askDelete = false })
     if (ask) Confirm("¿Desactivar a ${c.name}?", "No podrá usar su tarjeta. Conserva su saldo de ${Money.show(c.balance)} y su historial, y puedes reactivarlo cuando quieras.", "Desactivar", { ask = false; onSave(saved, false) }, { ask = false })
 }
 

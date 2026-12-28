@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.Flow
 @Entity(tableName = "clients")
 data class ClientEntity(
     @PrimaryKey val id: String, val firstName: String, val lastName: String, val active: Boolean, val createdAt: Long,
-    @ColumnInfo(defaultValue = "") val phone: String = "", @ColumnInfo(defaultValue = "") val whatsapp: String = ""
+    @ColumnInfo(defaultValue = "") val phone: String = "", @ColumnInfo(defaultValue = "") val whatsapp: String = "",
+    /** Se conserva la fila para los totales, pero no se muestra. */
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false
 )
 
 @Entity(tableName = "cards", indices = [Index("clientId")])
@@ -63,14 +65,14 @@ private const val CLIENT_ROW = """SELECT c.id, c.firstName, c.lastName, c.active
 
 @Dao
 interface WalletDao {
-    @Query("$CLIENT_ROW ORDER BY c.active DESC, c.firstName COLLATE NOCASE, c.lastName COLLATE NOCASE")
+    @Query("$CLIENT_ROW WHERE c.deleted = 0 ORDER BY c.active DESC, c.firstName COLLATE NOCASE, c.lastName COLLATE NOCASE")
     fun clients(): Flow<List<ClientRow>>
-    @Query("$CLIENT_ROW WHERE c.id = :id") fun client(id: String): Flow<ClientRow?>
-    @Query("$CLIENT_ROW WHERE c.id = :id") suspend fun clientNow(id: String): ClientRow?
+    @Query("$CLIENT_ROW WHERE c.id = :id AND c.deleted = 0") fun client(id: String): Flow<ClientRow?>
+    @Query("$CLIENT_ROW WHERE c.id = :id AND c.deleted = 0") suspend fun clientNow(id: String): ClientRow?
     @Query("SELECT * FROM cards WHERE code = :code") suspend fun card(code: String): CardEntity?
     @Query("SELECT * FROM movements WHERE clientId = :id ORDER BY at DESC, id DESC") fun movements(id: String): Flow<List<MovementEntity>>
     @Query("""SELECT m.id, m.clientId, c.firstName || ' ' || c.lastName AS name, m.isIn, m.cents, m.at, m.status
-        FROM movements m JOIN clients c ON c.id = m.clientId WHERE m.status < 2 ORDER BY m.at DESC, m.id DESC LIMIT :n""")
+        FROM movements m JOIN clients c ON c.id = m.clientId AND c.deleted = 0 WHERE m.status < 2 ORDER BY m.at DESC, m.id DESC LIMIT :n""")
     fun recent(n: Int): Flow<List<RecentRow>>
     @Query("""SELECT COALESCE(SUM(CASE WHEN isIn THEN cents ELSE 0 END), 0) AS totalIn,
         COALESCE(SUM(CASE WHEN isIn THEN 0 ELSE cents END), 0) AS totalOut FROM movements WHERE at >= :from AND status < 2""")
@@ -81,6 +83,8 @@ interface WalletDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMovements(x: List<MovementEntity>)
     @Query("UPDATE cards SET active = 0 WHERE clientId = :clientId AND code <> :except") suspend fun retireCards(clientId: String, except: String)
     @Query("DELETE FROM cards WHERE code = :code AND clientId = :clientId") suspend fun dropCard(code: String, clientId: String)
+    @Query("DELETE FROM cards WHERE clientId = :clientId") suspend fun freeCards(clientId: String)
+    @Query("UPDATE clients SET deleted = 1, active = 0 WHERE id = :id") suspend fun hideClient(id: String)
     @Query("UPDATE movements SET status = :status WHERE id = :id") suspend fun setMovementStatus(id: String, status: Int)
     @Query("DELETE FROM movements WHERE id = :id") suspend fun dropMovement(id: String)
 
@@ -106,8 +110,8 @@ class Redownload : AutoMigrationSpec {
     override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL("DELETE FROM meta WHERE `key` = '${SyncEngine.CURSOR}'")
 }
 
-@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = Redownload::class)])
+@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = Redownload::class), AutoMigration(from = 3, to = 4, spec = Redownload::class)])
 abstract class WalletDb : RoomDatabase() {
     abstract fun dao(): WalletDao
 }

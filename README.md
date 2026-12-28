@@ -10,7 +10,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **USD a CUP:** las entregas se reciben en USD y se acreditan en CUP con la tasa de cambio de ese momento. Al abrir una tarjeta se descuenta además un porcentaje de apertura.
 - **Configuración:** el master define el importe inicial y el porcentaje de apertura que aparecen por defecto.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
-- **Clientes:** listado con búsqueda, edición y cambio de tarjeta por pérdida o daño.
+- **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.
 - **Usuarios:** una cuenta master y operadores. El master crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
 - **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. La app siempre muestra si hay conexión, lo que está en espera y lo que el servidor rechazó.
 
@@ -61,6 +61,7 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Las asignaciones posteriores no llevan porcentaje: importe en USD × tasa.
 - Los retiros y los saldos van siempre en CUP.
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
+- Al eliminar un cliente, sus tarjetas quedan libres para otro. El saldo se pierde. Sus movimientos se conservan en el servidor, pero no se ven en la app.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
 - Operadores y master asignan y retiran saldo y registran clientes. Solo el master edita clientes, cambia tarjetas y gestiona usuarios.
 - Con conexión, el servidor autoriza cada retiro. Si dos teléfonos intentan gastar el mismo saldo a la vez, solo pasa uno y el otro recibe el aviso.

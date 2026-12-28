@@ -77,6 +77,14 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
             mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "active" to active))
     }
 
+    /** El cliente desaparece de la app y sus tarjetas quedan libres para otro. */
+    suspend fun deleteClient(id: String) = db.withTransaction {
+        requireMaster()
+        val c = dao.clientNow(id) ?: throw AppError.Rejected("El cliente no existe")
+        dao.hideClient(id); dao.freeCards(id)
+        enqueue(Op.CLIENT_DELETE, id, id, c.name, "Cliente eliminado", mapOf("id" to id, "at" to System.currentTimeMillis()))
+    }
+
     /** Entrega en USD: se acredita en CUP con la tasa de ese momento. */
     suspend fun deposit(clientId: String, ex: Exchange, note: String): Receipt = db.withTransaction { record(clientId, true, ex.cents, note, ex = ex) }
 

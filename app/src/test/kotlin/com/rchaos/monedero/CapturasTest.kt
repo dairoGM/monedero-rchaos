@@ -51,7 +51,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "13-asignar" to { DepositScreen(yan, 950_00, false, null, {}, { _, _ -> }, "50") },
     "14-recibo" to { ReceiptScreen(Receipt(mv("5", false, 1200_00, 0, 1), yan, 4500_00), false, {}, {}) },
     "15-historial" to { HistoryScreen(yan, lines) {} }, "16-clientes" to { bar("clients") { ClientsScreen(clients) {} } },
-    "17-editar-cliente" to { EditClientScreen(yan, false, null, {}, { _, _ -> }, {}) },
+    "17-editar-cliente" to { EditClientScreen(yan, false, null, {}, { _, _ -> }, {}, {}) },
     "18-usuarios" to { bar("users") { UsersScreen(UsersState(users), {}, {}, {}) } }, "19-usuario" to { UserFormScreen(null, false, false, null, {}) { _, _, _, _, _ -> } },
     "20-sincronizar" to { bar("sync") { SyncScreen(SyncState(online = false), now, queue) {} } },
     "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _ -> }, "50", "950") },
