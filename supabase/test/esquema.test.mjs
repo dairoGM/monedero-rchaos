@@ -20,6 +20,13 @@ await falla(rpc('app_auth', { p_token: M.token }), /permission denied/);
 await falla(rpc('app_apply_op', { u: null, op: {} }), /permission denied/);
 ok('anon no lee tablas ni llama funciones internas');
 
+// La API de Supabase (extension safeupdate) rechaza UPDATE y DELETE sin WHERE; aqui no esta cargada.
+const cuerpos = (await db.query("select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'app\\_%'")).rows;
+const escrituras = cuerpos.flatMap(f => [...f.prosrc.replace(/--.*$/gm, '').matchAll(/\b(?:update\s+[\w.]+(?:\s+(?:as\s+)?\w+)?\s+set\b|delete\s+from\b)[^;]*/gi)].map(m => [f.proname, m[0]]));
+assert.ok(escrituras.length > 5);
+assert.deepEqual(escrituras.filter(([, s]) => !/\bwhere\b/i.test(s)), []);
+ok('todo UPDATE y DELETE de las funciones lleva WHERE');
+
 await rpc('app_save_user', { p_token: M.token, p_id: null, p_name: 'Oper', p_username: 'oper', p_role: 'operator', p_active: true, p_password: 'clave-oper' });
 let O = await rpc('app_login', { p_username: 'OPER', p_password: 'clave-oper' });
 assert.equal(O.user.must_change, true);
