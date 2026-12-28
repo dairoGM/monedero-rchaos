@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { randomUUID as id } from 'node:crypto';
+import { crearBd } from './bd.mjs';
+const { db, rpc } = await crearBd();
+let n = 0; const ok = (m) => console.log(`ok ${++n} ${m}`);
+const falla = (p, re) => assert.rejects(p, e => re.test(e.message) || assert.fail(e.message));
+const op = (type, data, by) => ({ id: id(), type, data, ...(by ? { by } : {}) });
+const sync = (t, ops = [], c = 0, l = 1000) => rpc('app_sync', { p_token: t, p_ops: ops, p_cursor: c, p_limit: l });
+const mov = (client_id, type, cents, x = {}) => op('movement', { id: id(), client_id, card_code: 'RC-000001-AAAA', type, cents, note: '', at: Date.now(), ...x });
+
+assert.equal((await rpc('app_status')).has_users, false);
+await falla(rpc('app_register_first', { p_name: 'M', p_username: 'master', p_password: 'corta' }), /8 caracteres/);
+const M = await rpc('app_register_first', { p_name: 'Master', p_username: 'Master', p_password: 'clave-master' });
+await falla(rpc('app_register_first', { p_name: 'X', p_username: 'otro', p_password: 'clave-otro1' }), /ya existe/);
+ok('solo se crea un primer master');
+
+for (const t of ['app_users', 'app_sessions', 'clients', 'cards', 'movements'])
+  await falla(db.transaction(async x => { await x.exec('set local role anon'); await x.query(`select * from ${t}`); }), /permission denied/);
+await falla(rpc('app_auth', { p_token: M.token }), /permission denied/);
+await falla(rpc('app_apply_op', { u: null, op: {} }), /permission denied/);
+ok('anon no lee tablas ni llama funciones internas');
+
+await rpc('app_save_user', { p_token: M.token, p_id: null, p_name: 'Oper', p_username: 'oper', p_role: 'operator', p_active: true, p_password: 'clave-oper' });
+let O = await rpc('app_login', { p_username: 'OPER', p_password: 'clave-oper' });
+assert.equal(O.user.must_change, true);
+await rpc('app_change_password', { p_token: O.token, p_current: 'clave-oper', p_new: 'nueva-oper' });
+O = await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper', p_old_token: O.token });
+assert.equal(O.user.must_change, false);
+await falla(rpc('app_list_users', { p_token: O.token }), /master/);
+await falla(rpc('app_save_user', { p_token: M.token, p_id: M.user.id, p_name: 'Master', p_username: 'master', p_role: 'operator', p_active: true, p_password: null }), /tu propia cuenta/);
+await falla(sync(id()), /SESION_INVALIDA/);
+ok('usuarios, roles y cambio de contraseña');
+
+const a = id(), b = id();
+let r = await sync(O.token, [op('client_create', { id: a, first_name: ' Ana ', last_name: 'Ruiz', at: Date.now() }), op('card_assign', { code: 'RC-000001-AAAA', client_id: a, at: Date.now() })]);
+assert.ok(r.results.every(x => x.ok)); assert.equal(r.clients[0].first_name, 'Ana'); assert.equal(r.cards.length, 1);
+r = await sync(M.token, [op('client_create', { id: b, first_name: 'Beto', last_name: 'Sosa', at: Date.now() }), op('card_assign', { code: 'rc-000001-aaaa', client_id: b, at: Date.now() })]);
+assert.equal(r.results[0].ok, true); assert.match(r.results[1].error, /ya pertenece a Ana Ruiz/);
+ok('una tarjeta no se asigna a dos clientes');
+
+const m1 = mov(a, 'in', 500050), m2 = mov(a, 'out', 120025, { at: Date.now() + 9e8 });
+r = await sync(O.token, [m1, m2, m1]); assert.ok(r.results.every(x => x.ok));
+r = await sync(O.token, [m1]);
+assert.equal(r.movements.length, 2); assert.equal(r.movements.find(x => x.type === 'out').cents, 120025);
+assert.ok(r.movements.every(x => x.at <= Date.now() + 1000)); assert.equal(r.movements[0].by, 'Oper');
+ok('movimientos exactos al centavo, sin duplicados y sin fechas futuras');
+
+r = await sync(O.token, [mov(a, 'out', 0), mov(a, 'otro', 5), mov(id(), 'in', 5), op('nada', {}), op('client_update', { id: a, first_name: 'X', last_name: 'Y', active: true }), op('card_assign', { code: 'RC-000009-ZZZZ', client_id: a }), mov(a, 'in', 100)]);
+assert.deepEqual(r.results.map(x => x.ok), [false, false, false, false, false, false, true]);
+ok('una operación rechazada no bloquea a las demás; operador sin permisos de master');
+
+r = await sync(M.token, [op('card_assign', { code: 'RC-000002-BBBB', client_id: a, at: Date.now() })]);
+assert.ok(r.results[0].ok);
+assert.deepEqual(r.cards.map(c => [c.code, c.active]).sort(), [['RC-000001-AAAA', false], ['RC-000002-BBBB', true]]);
+r = await sync(M.token, [op('card_assign', { code: 'RC-000001-AAAA', client_id: b })]); assert.equal(r.results[0].ok, false);
+ok('cambio de tarjeta: la vieja queda inactiva y no se reutiliza');
+
+r = await sync(M.token, [mov(a, 'out', 9999999)]); assert.ok(r.results[0].ok);
+r = await sync(M.token, [{ ...mov(b, 'in', 700), by: O.user.id }]);
+assert.equal(r.movements.find(x => x.client_id === b).by, 'Oper');
+r = await sync(O.token, [{ ...mov(b, 'in', 800), by: M.user.id }]);
+assert.equal(r.movements.find(x => x.cents === 800).by, 'Oper');
+ok('retiro sin conexión puede dejar saldo negativo; la autoría no se puede suplantar');
+
+let c = 0, vistos = new Set(), vueltas = 0;
+do { r = await sync(O.token, [], c, 2); for (const k of ['clients', 'cards', 'movements']) r[k].forEach(x => vistos.add(x.id ?? x.code)); c = r.cursor; vueltas++; } while (r.more && vueltas < 50);
+const t = await sync(O.token); assert.equal(vistos.size, t.clients.length + t.cards.length + t.movements.length); assert.ok(vueltas > 3);
+r = await sync(O.token, [], c); assert.equal(r.clients.length + r.cards.length + r.movements.length, 0); assert.equal(r.cursor, c);
+ok('descarga por páginas completa y sin repetir');
+
+const u = { p_token: M.token, p_id: O.user.id, p_name: 'Oper', p_username: 'oper', p_role: 'operator', p_password: null };
+await rpc('app_save_user', { ...u, p_active: false }); await falla(sync(O.token), /SESION_INVALIDA/);
+assert.match((await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper' })).error, /desactivada/);
+await rpc('app_save_user', { ...u, p_active: true });
+for (let i = 0; i < 8; i++) assert.match((await rpc('app_login', { p_username: 'oper', p_password: 'mala' })).error, /incorrectos/);
+assert.match((await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper' })).error, /Demasiados/);
+ok('desactivar cierra sesiones; 8 fallos bloquean 5 minutos');

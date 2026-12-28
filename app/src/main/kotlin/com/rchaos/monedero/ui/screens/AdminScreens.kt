@@ -1,0 +1,217 @@
+package com.rchaos.monedero.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.rchaos.monedero.R
+import com.rchaos.monedero.data.ClientRow
+import com.rchaos.monedero.data.Money
+import com.rchaos.monedero.data.Op
+import com.rchaos.monedero.data.OutboxEntity
+import com.rchaos.monedero.data.SyncState
+import com.rchaos.monedero.data.UserDto
+import com.rchaos.monedero.ui.*
+import java.text.Normalizer
+
+private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
+
+@Composable
+private fun TitleRow(title: String, onNew: () -> Unit) = Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    H(title, 25, Modifier.weight(1f)); GhostButton("Nuevo", onNew, Modifier.width(118.dp), Ic.Plus, C.Gold, C.Gold, 48.dp)
+}
+
+@Composable
+fun Confirm(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(
+    onDismissRequest = onNo, containerColor = C.Surface, title = { H(title, 19) }, text = { T(text, 15, C.Muted) },
+    confirmButton = { TextButton(onYes) { T(yes, 15, C.Gold, W7) } }, dismissButton = { TextButton(onNo) { T("Cancelar", 15, C.Text, W6) } }
+)
+
+@Composable
+fun ClientsScreen(clients: List<ClientRow>, go: (String) -> Unit) {
+    var q by rememberSaveable { mutableStateOf("") }
+    val shown = remember(clients, q) {
+        val words = fold(q).split(' ').filter { it.isNotEmpty() }
+        clients.filter { c -> val t = fold(c.name + " " + (c.cardCode ?: "")); words.all { it in t } }
+    }
+    LazyColumn(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding(), contentPadding = PaddingValues(24.dp, 12.dp, 24.dp, 52.dp)) {
+        item {
+            TitleRow("Clientes") { go("scan") }; Gap(14.dp)
+            Field("Buscar cliente", q, { q = it }, "Nombre o código de tarjeta", showLabel = false, icon = Ic.Search, ime = ImeAction.Done)
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.SpaceBetween) {
+                T(plural(clients.count { it.active }, "cliente activo", "clientes activos"), 14, C.Muted); T("Saldo total ${Money.show(clients.sumOf { it.balance })}", 14, weight = W6)
+            }
+            if (shown.isEmpty()) T(if (clients.isEmpty()) "Lee una tarjeta nueva para registrar al primer cliente." else "Ningún cliente coincide con la búsqueda.", 15, C.Muted, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), align = TextAlign.Center)
+        }
+        items(shown, { it.id }) { c ->
+            Row(Modifier.fillMaxWidth().clickable { go("client/${c.id}") }.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Avatar(c.name)
+                Column(Modifier.weight(1f)) { T(c.name, 15, if (c.active) C.Text else C.Muted, W6, lines = 1); T(if (!c.active) "Desactivado" else c.cardCode ?: "Sin tarjeta", 13, C.Muted) }
+                T(Money.show(c.balance), 15, if (c.balance < 0) C.Out else if (c.balance == 0L || !c.active) C.Muted else C.Gold, W7)
+            }
+            HorizontalDivider(color = C.Line)
+        }
+    }
+}
+
+@Composable
+fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (String, String, Boolean) -> Unit, onChangeCard: () -> Unit) {
+    var first by rememberSaveable { mutableStateOf(c.firstName) }
+    var last by rememberSaveable { mutableStateOf(c.lastName) }
+    var ask by remember { mutableStateOf(false) }
+    Page(bottom = { GoldButton("Guardar cambios", { onSave(first, last, c.active) }, enabled = first.isNotBlank() && last.isNotBlank() && (first != c.firstName || last != c.lastName), busy = busy) }) {
+        Header("Editar cliente", onBack); Gap(10.dp)
+        Field("Nombre", first, { first = it }, caps = KeyboardCapitalization.Words); Gap(16.dp)
+        Field("Apellidos", last, { last = it }, caps = KeyboardCapitalization.Words, ime = ImeAction.Done)
+        ErrorLine(error); Gap(24.dp); H("Tarjeta", 16); Gap(12.dp)
+        Panel {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.tarjeta_frente), null, Modifier.width(78.dp).height(52.dp).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
+                Column { T(c.cardCode ?: "Sin tarjeta", 16, weight = W6); c.cardAt?.let { T("Asignada el ${Dates.full(it)}", 13, C.Muted) } }
+            }
+            Gap(14.dp); GhostButton(if (c.cardCode == null) "Asignar tarjeta" else "Cambiar tarjeta", onChangeCard, icon = Ic.Scan, enabled = c.active); Gap(14.dp)
+            T("Si se pierde, la tarjeta vieja deja de servir. El saldo y el historial pasan a la nueva.", 13, C.Muted)
+        }
+        Gap(12.dp)
+        if (c.active) GhostButton("Desactivar cliente", { ask = true }, icon = Ic.Ban, color = C.Out, border = androidx.compose.ui.graphics.Color.Transparent, enabled = !busy)
+        else GhostButton("Reactivar cliente", { onSave(c.firstName, c.lastName, true) }, icon = Ic.Check, color = C.In, enabled = !busy)
+    }
+    if (ask) Confirm("¿Desactivar a ${c.name}?", "No podrá usar su tarjeta. Conserva su saldo de ${Money.show(c.balance)} y su historial, y puedes reactivarlo cuando quieras.", "Desactivar", { ask = false; onSave(c.firstName, c.lastName, false) }, { ask = false })
+}
+
+data class UsersState(val list: List<UserDto>? = null, val error: String? = null)
+
+@Composable
+fun UsersScreen(s: UsersState, onRetry: () -> Unit, onNew: () -> Unit, onEdit: (UserDto) -> Unit) = Page(inBar = true) {
+    TitleRow("Usuarios", onNew); Gap(8.dp)
+    T("Personas que pueden entrar a la aplicación. Solo la cuenta master ve esta pantalla.", 14, C.Muted); Gap(10.dp)
+    if (s.error != null) { Gap(6.dp); Alert("No se pudo cargar la lista", s.error); Gap(12.dp); GhostButton("Intentar de nuevo", onRetry, icon = Ic.Sync) }
+    else if (s.list == null) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = C.Gold) }
+    s.list?.forEach { u ->
+        Row(Modifier.fillMaxWidth().clickable { onEdit(u) }.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Avatar(u.name); Column(Modifier.weight(1f)) { T(u.name, 15, weight = W6, lines = 1); T(u.username, 13, C.Muted) }
+            Column(horizontalAlignment = Alignment.End) { T(if (u.isMaster) "Master" else "Operador", 14, if (u.isMaster) C.Gold else C.Text, W6); T(if (u.active) "Activo" else "Desactivado", 13, if (u.active) C.In else C.Muted) }
+        }
+        HorizontalDivider(color = C.Line)
+    }
+    Gap(22.dp)
+    Panel {
+        T("Qué puede hacer cada rol", 15, weight = W7); Gap(10.dp)
+        T("Master", 14, C.Gold, W6); T("Todo: saldo, clientes, cambio de tarjetas y usuarios.", 14, C.Muted); Gap(10.dp)
+        T("Operador", 14, weight = W6); T("Leer tarjetas, asignar clientes, asignar y retirar saldo, ver historial.", 14, C.Muted)
+    }
+}
+
+@Composable
+private fun RoleOption(name: String, text: String, on: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (on) C.GoldTint else C.Surface).border(1.dp, if (on) C.Gold else C.Line, RoundedCornerShape(16.dp))
+        .clickable(role = Role.RadioButton, onClick = onClick).padding(16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically
+) { Column(Modifier.weight(1f)) { T(name, 15, if (on) C.Gold else C.Text, W6); T(text, 13, C.Muted) }; if (on) Icn(Ic.Check, C.Gold, 20.dp) }
+
+@Composable
+fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (String, String, String, Boolean, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(u?.name ?: "") }
+    var user by rememberSaveable { mutableStateOf(u?.username ?: "") }
+    var pass by remember { mutableStateOf("") }
+    var role by rememberSaveable { mutableStateOf(u?.role ?: "operator") }
+    val ready = name.isNotBlank() && user.length >= 3 && (pass.length >= 8 || (u != null && pass.isEmpty()))
+    Page(bottom = {
+        T("Guardar usuarios necesita conexión.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+        GoldButton(if (u == null) "Crear usuario" else "Guardar cambios", { onSave(name, user, role, u?.active ?: true, pass) }, enabled = ready, busy = busy)
+    }) {
+        Header(if (u == null) "Nuevo usuario" else "Editar usuario", onBack); Gap(10.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Field("Nombre y apellidos", name, { name = it }, caps = KeyboardCapitalization.Words)
+            Field("Usuario", user, { user = it.trim().lowercase() }, "Sin espacios ni acentos")
+            Field(
+                if (u == null) "Contraseña inicial" else "Contraseña nueva (opcional)", pass, { pass = it }, password = true, ime = ImeAction.Done,
+                hint = if (u == null) "Mínimo 8 caracteres. La cambia al entrar por primera vez." else if (isMe) "Déjala vacía para no cambiarla." else "Déjala vacía para no cambiarla. Si la cambias, se cierran sus sesiones."
+            )
+        }
+        if (!isMe) {
+            Gap(20.dp); T("Rol", 14, C.Muted); Gap(8.dp)
+            RoleOption("Operador", "Atiende tarjetas y saldo", role == "operator") { role = "operator" }; Gap(10.dp)
+            RoleOption("Master", "Además administra usuarios y clientes", role == "master") { role = "master" }
+        }
+        ErrorLine(error)
+        if (u != null && !isMe) {
+            Gap(12.dp)
+            if (u.active) GhostButton("Desactivar usuario", { onSave(u.name, u.username, u.role, false, "") }, icon = Ic.Ban, color = C.Out, border = androidx.compose.ui.graphics.Color.Transparent, enabled = !busy)
+            else GhostButton("Reactivar usuario", { onSave(u.name, u.username, u.role, true, "") }, icon = Ic.Check, color = C.In, enabled = !busy)
+        }
+    }
+}
+
+@Composable
+fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onSync: () -> Unit, onDismiss: (String) -> Unit) = Page(inBar = true) {
+    val waiting = outbox.filter { it.error == null }; val bad = outbox.filter { it.error != null }
+    H("Sincronizar", 25, Modifier.padding(top = 8.dp)); Gap(18.dp)
+    val (title, text) = when {
+        s.syncing -> "Sincronizando" to "Enviando y recibiendo los últimos cambios."
+        !s.online -> "Sin conexión" to "Puedes seguir trabajando. Los cambios se envían solos cuando vuelva la conexión."
+        s.error != null -> "No se pudo sincronizar" to s.error
+        s.blocked -> "Falta una cuenta" to "Hay cambios de otro usuario cuya sesión ya no vale. Se envían cuando entre ese usuario o la cuenta master."
+        waiting.isNotEmpty() -> "Cambios en espera" to "Se envían en unos segundos."
+        else -> "Todo al día" to "Los datos de este teléfono y los del servidor son iguales."
+    }
+    val good = s.online && s.error == null && !s.blocked
+    Panel(border = C.GoldLine, pad = 24.dp) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (s.syncing) CircularProgressIndicator(color = C.Gold) else Icn(if (!s.online) Ic.Offline else if (!good) Ic.Warn else if (waiting.isNotEmpty()) Ic.Clock else Ic.Check, if (good && waiting.isEmpty()) C.In else C.Gold, 46.dp)
+            Gap(12.dp); H(title, 21); Gap(6.dp); T(text, 15, C.Muted, align = TextAlign.Center); Gap(10.dp)
+            T("Última sincronización: " + (last?.let(Dates::dayTime)?.replaceFirstChar { it.lowercase() } ?: "nunca"), 14, align = TextAlign.Center)
+        }
+    }
+    if (bad.isNotEmpty()) {
+        Gap(24.dp); H(plural(bad.size, "cambio", "cambios") + " por revisar", 16); Gap(12.dp)
+        bad.forEach { o ->
+            Alert("${o.label}: ${o.detail}", o.error.orEmpty() + if (o.type == Op.CARD_ASSIGN) ". El cliente quedó sin tarjeta: asígnale otra." else ". No se aplicó.")
+            GhostButton("Entendido", { onDismiss(o.opId) }, color = C.Gold, border = androidx.compose.ui.graphics.Color.Transparent, height = 48.dp)
+        }
+    }
+    if (waiting.isNotEmpty()) {
+        Gap(24.dp); H(plural(waiting.size, "cambio", "cambios") + " en espera", 16); Gap(4.dp)
+        waiting.take(50).forEach { o ->
+            val ic = when { o.type == Op.CARD_ASSIGN -> Ic.Card; o.type != Op.MOVEMENT -> Ic.People; '+' in o.detail -> Ic.Down; else -> Ic.Up }
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                MoveIcon(ic, when (ic) { Ic.Down -> C.In; Ic.Up -> C.Out; else -> C.Gold })
+                Column(Modifier.weight(1f)) { T(o.label, 15, weight = W6, lines = 1); T("${o.detail}, ${Dates.time(o.createdAt)}", 13, C.Muted) }
+            }
+            HorizontalDivider(color = C.Line)
+        }
+    }
+    Gap(24.dp); GhostButton("Sincronizar ahora", onSync, icon = Ic.Sync, enabled = !s.syncing)
+}

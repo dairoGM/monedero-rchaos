@@ -1,0 +1,111 @@
+package com.rchaos.monedero.data
+
+import androidx.room.withTransaction
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Envia la cola en orden y descarga lo que cambio en el servidor.
+ *
+ * Cada operacion se envia con la sesion de quien la hizo. Si esa sesion ya no vale
+ * (cuenta desactivada o clave cambiada), la envia el master en su nombre. Mientras
+ * nadie pueda enviarla la cola se detiene ahi: las siguientes podrian depender de ella.
+ */
+class SyncEngine(private val api: Api, private val db: WalletDb, private val session: SessionStore, private val pageSize: Int = 1000) {
+    private val dao = db.dao()
+    private val mutex = Mutex()
+
+    /** Devuelve false si quedaron cambios que necesitan que entre su autor o el master. */
+    suspend fun sync(): Boolean = mutex.withLock {
+        val me = session.currentAccount() ?: throw AppError.Unauthorized()
+        val myToken = me.token!!
+        var blocked = false
+        while (true) {
+            val pending = if (blocked) emptyList() else dao.pending()
+            val author = pending.firstOrNull()?.authorId
+            val run = pending.takeWhile { it.authorId == author }.take(200)
+            val cursor = dao.meta(CURSOR) ?: 0L
+
+            val res = if (author == null || author == me.user.id) {
+                try {
+                    api.sync(myToken, run.json(null), cursor, pageSize)
+                } catch (e: AppError.Unauthorized) {
+                    session.revoke(me.user.id); throw e
+                }
+            } else {
+                val own = session.account(author)?.token?.let { token ->
+                    try { api.sync(token, run.json(null), cursor, pageSize) } catch (e: AppError.Unauthorized) { session.revoke(author); null }
+                }
+                own ?: if (me.user.isMaster) {
+                    try { api.sync(myToken, run.json(author), cursor, pageSize) } catch (e: AppError.Unauthorized) { session.revoke(me.user.id); throw e }
+                } else { blocked = true; continue }
+            }
+            if (res.user.id == me.user.id) session.update(res.user)
+            val again = apply(run, res)
+            if (!again && !res.more && run.size == pending.size) break
+        }
+        dao.putMeta(MetaEntity(LAST_SYNC, System.currentTimeMillis()))
+        !blocked
+    }
+
+    private fun List<OutboxEntity>.json(by: String?) = JsonArray().also { arr ->
+        forEach { op ->
+            arr.add(JsonObject().apply {
+                addProperty("id", op.opId); addProperty("type", op.type)
+                add("data", JsonParser.parseString(op.payload))
+                if (by != null) addProperty("by", by)
+            })
+        }
+    }
+
+    /** Devuelve true si hay que descargar todo de nuevo (el servidor rechazo un cambio local). */
+    private suspend fun apply(run: List<OutboxEntity>, res: SyncDto): Boolean = db.withTransaction {
+        var reload = false
+        val byId = run.associateBy { it.opId }
+        res.results.forEach { r ->
+            val op = byId[r.id] ?: return@forEach
+            if (r.ok) {
+                if (op.type == Op.MOVEMENT) dao.setMovementStatus(op.ref, MovementStatus.SYNCED)
+                dao.dequeue(op.opId)
+            } else {
+                dao.reject(op.opId, r.error ?: "Rechazado por el servidor")
+                when (op.type) {
+                    Op.MOVEMENT -> dao.setMovementStatus(op.ref, MovementStatus.REJECTED)
+                    Op.CARD_ASSIGN -> { dao.dropCard(op.ref, op.clientId); reload = true }
+                    else -> reload = true
+                }
+            }
+        }
+        val waiting = dao.pending()
+        val dirtyClients = waiting.filter { it.type == Op.CLIENT_CREATE || it.type == Op.CLIENT_UPDATE }.map { it.clientId }.toSet()
+        val dirtyCards = waiting.filter { it.type == Op.CARD_ASSIGN }.map { it.clientId }.toSet()
+
+        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt) })
+        res.cards.sortedBy { it.active }.forEach { c ->
+            // Un cambio de tarjeta aun sin enviar manda sobre la tarjeta que conoce el servidor.
+            val active = c.active && c.clientId !in dirtyCards
+            if (active) dao.retireCards(c.clientId, c.code)
+            dao.putCards(listOf(CardEntity(c.code, c.clientId, active, c.assignedAt)))
+        }
+        dao.putMovements(res.movements.map {
+            MovementEntity(it.id, it.clientId, it.cardCode, it.type == "in", it.cents, it.note, it.at, it.by, MovementStatus.SYNCED)
+        })
+        dao.putMeta(MetaEntity(CURSOR, if (reload) 0 else res.cursor))
+        reload
+    }
+
+    companion object {
+        const val CURSOR = "cursor"
+        const val LAST_SYNC = "last_sync"
+    }
+}
+
+object Op {
+    const val CLIENT_CREATE = "client_create"
+    const val CLIENT_UPDATE = "client_update"
+    const val CARD_ASSIGN = "card_assign"
+    const val MOVEMENT = "movement"
+}

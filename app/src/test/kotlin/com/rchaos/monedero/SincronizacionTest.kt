@@ -1,0 +1,169 @@
+package com.rchaos.monedero
+
+import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.rchaos.monedero.data.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config as RC
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Dos telefonos contra el esquema real (supabase/test/servidor.mjs). Necesita MONEDERO_URL. */
+@RunWith(RobolectricTestRunner::class)
+@RC(application = Application::class)
+class SincronizacionTest {
+    private val url = System.getProperty("monedero.url").orEmpty()
+    private val ctx = ApplicationProvider.getApplicationContext<Context>()
+    private var n = 0
+
+    inner class Phone(page: Int = 1000) {
+        val session = SessionStore(ctx.getSharedPreferences("tel${n++}", 0))
+        val db = Room.inMemoryDatabaseBuilder(ctx, WalletDb::class.java).build()
+        val wallet = WalletRepository(db, session)
+        val auth = AuthRepository(Api(url, "x"), session)
+        val offAuth = AuthRepository(Api("http://127.0.0.1:9/", "x"), session)
+        val engine = SyncEngine(Api(url, "x"), db, session, page)
+        val offline = SyncEngine(Api("http://127.0.0.1:9/", "x"), db, session)
+        suspend fun balance(id: String) = db.dao().clientNow(id)!!.balance
+        suspend fun outbox() = db.dao().outbox().first()
+    }
+
+    private fun post(path: String) = (URL(url + path).openConnection() as HttpURLConnection).run { requestMethod = "POST"; doOutput = true; outputStream.close(); assertEquals(200, responseCode) }
+    private suspend fun rejects(text: String, block: suspend () -> Unit) {
+        try { block() } catch (e: AppError) { assertTrue("${e.message}", e.message!!.contains(text)); return }
+        fail("se esperaba: $text")
+    }
+
+    @Before fun reset() { assumeTrue("sin MONEDERO_URL", url.isNotEmpty()); post("__reset") }
+
+    /** Telefono A con el master y telefono B con un operador. */
+    private suspend fun pair(page: Int = 1000): Pair<Phone, Phone> {
+        val a = Phone(); val b = Phone(page)
+        assertEquals(true, a.auth.needsMaster())
+        a.auth.register("Lisandra Gómez", "master", "clave-master")
+        a.auth.saveUser(null, "Ernesto Ruiz", "ernesto", "operator", true, "clave-ernesto")
+        b.auth.login("ernesto", "clave-ernesto")
+        assertTrue(b.session.user.value!!.mustChange)
+        b.auth.changePassword("clave-ernesto", "nueva-ernesto")
+        assertFalse(b.session.user.value!!.mustChange)
+        return a to b
+    }
+
+    @Test fun trabajaSinConexionYLuegoSincroniza() = runBlocking {
+        val (a, b) = pair()
+        val id = a.wallet.createClient(" Yaneisy ", "Morales  Peña", "RC-000148-7K2M")
+        a.wallet.addMovement(id, true, 5000_00, "efectivo"); a.wallet.addMovement(id, false, 850_25, "")
+        rejects("servidor") { a.offline.sync() }
+        assertEquals(4, a.outbox().size); assertEquals(4149_75, a.balance(id))
+        assertTrue(a.engine.sync()); assertTrue(a.outbox().isEmpty())
+        b.engine.sync()
+        assertEquals(4149_75, b.balance(id))
+        val r = b.wallet.lookup("RC-000148-7K2M") as CardLookup.Owned
+        assertEquals("Yaneisy Morales Peña", r.client.name)
+        assertEquals(setOf("Lisandra Gómez"), b.wallet.movements(id).first().map { it.by }.toSet())
+    }
+
+    @Test fun respuestaPerdidaNoDuplicaElCobro() = runBlocking {
+        val (a, b) = pair()
+        val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); a.wallet.addMovement(id, true, 100_00, ""); a.engine.sync()
+        a.wallet.addMovement(id, false, 30_00, ""); post("__cortar")
+        rejects("servidor") { a.engine.sync() }; post("__cortar")
+        assertEquals(1, a.outbox().size)
+        a.engine.sync(); b.engine.sync()
+        assertEquals(70_00, a.balance(id)); assertEquals(70_00, b.balance(id)); assertEquals(2, b.wallet.movements(id).first().size)
+    }
+
+    @Test fun mismaTarjetaAsignadaEnDosTelefonosSinConexion() = runBlocking {
+        val (a, b) = pair()
+        val ana = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA")
+        val beto = b.wallet.createClient("Beto", "Sosa", "RC-000001-AAAA"); b.wallet.addMovement(beto, true, 50_00, "")
+        a.engine.sync(); b.engine.sync(); a.engine.sync()
+        assertTrue(b.outbox().single().error!!.contains("ya pertenece a Ana Ruiz"))
+        for (p in listOf(a, b)) {
+            assertEquals(ana, (p.wallet.lookup("RC-000001-AAAA") as CardLookup.Owned).client.id)
+            assertNull(p.db.dao().clientNow(beto)!!.cardCode); assertEquals(50_00, p.balance(beto))
+        }
+        b.wallet.assignCard(beto, "RC-000002-BBBB"); b.engine.sync(); a.engine.sync()
+        assertEquals("RC-000002-BBBB", a.db.dao().clientNow(beto)!!.cardCode)
+    }
+
+    @Test fun dobleGastoSinConexionQuedaVisibleEnNegativo() = runBlocking {
+        val (a, b) = pair()
+        val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); a.wallet.addMovement(id, true, 100_00, ""); a.engine.sync(); b.engine.sync()
+        rejects("Saldo insuficiente") { a.wallet.addMovement(id, false, 100_01, "") }
+        rejects("mayor que cero") { a.wallet.addMovement(id, true, 0, "") }
+        a.wallet.addMovement(id, false, 80_00, ""); b.wallet.addMovement(id, false, 60_00, "")
+        a.engine.sync(); b.engine.sync(); a.engine.sync()
+        assertEquals(-40_00, a.balance(id)); assertEquals(-40_00, b.balance(id))
+    }
+
+    @Test fun cambioDeTarjetaConservaSaldoYAnulaLaVieja() = runBlocking {
+        val (a, b) = pair()
+        val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); a.wallet.addMovement(id, true, 100_00, ""); a.engine.sync(); b.engine.sync()
+        rejects("master") { b.wallet.assignCard(id, "RC-000002-BBBB") }
+        rejects("master") { b.wallet.updateClient(id, "X", "Y", true) }
+        a.wallet.assignCard(id, "RC-000002-BBBB"); a.wallet.updateClient(id, "Ana María", "Ruiz", true)
+        a.engine.sync(); b.engine.sync()
+        assertTrue(b.wallet.lookup("RC-000001-AAAA") is CardLookup.Retired)
+        val c = (b.wallet.lookup("RC-000002-BBBB") as CardLookup.Owned).client
+        assertEquals("Ana María Ruiz", c.name); assertEquals(100_00, c.balance); assertEquals(1, b.wallet.clients.first().size)
+        rejects("ya fue asignada") { b.wallet.createClient("Otro", "Más", "RC-000001-AAAA") }
+        a.wallet.updateClient(id, "Ana María", "Ruiz", false); a.engine.sync(); b.engine.sync()
+        rejects("desactivado") { b.wallet.addMovement(id, true, 1, "") }
+    }
+
+    @Test fun cambiosDeUnUsuarioDesactivadoLosEnviaElMaster() = runBlocking {
+        val (a, b) = pair()
+        val id = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); b.wallet.addMovement(id, true, 100_00, "")
+        val e = a.auth.users().first { it.username == "ernesto" }
+        a.auth.saveUser(e.id, e.name, e.username, e.role, false, null)
+        rejects("sesión") { b.engine.sync() }
+        assertNull(b.session.user.value); assertEquals(3, b.outbox().size)
+        rejects("Usuario o contraseña") { b.offAuth.login("ernesto", "nueva-ernesto") }
+        a.auth.saveUser(null, "Yosvany Prieto", "yosvany", "operator", true, "clave-yosvany")
+        b.auth.login("yosvany", "clave-yosvany")
+        assertFalse(b.engine.sync()); assertEquals(3, b.outbox().size)
+        b.auth.logout(); b.auth.login("master", "clave-master")
+        assertTrue(b.engine.sync()); assertTrue(b.outbox().isEmpty())
+        a.engine.sync()
+        assertEquals(100_00, a.balance(id)); assertEquals("Ernesto Ruiz", a.wallet.movements(id).first().single().by)
+    }
+
+    @Test fun entrarSinConexion() = runBlocking {
+        val (a, b) = pair()
+        b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); b.auth.logout()
+        rejects("incorrectos") { b.offAuth.login("ernesto", "clave-ernesto") }
+        rejects("primera vez") { b.offAuth.login("master", "clave-master") }
+        b.offAuth.login("Ernesto", "nueva-ernesto")
+        assertEquals("Ernesto Ruiz", b.session.user.value!!.name)
+        b.engine.sync(); a.engine.sync()
+        assertEquals(1, a.wallet.clients.first().size)
+        rejects("incorrectos") { a.auth.login("master", "otra-cosa") }
+    }
+
+    @Test fun descargaPorPaginas() = runBlocking {
+        val (a, b) = pair(page = 7)
+        repeat(12) { i -> val id = a.wallet.createClient("C$i", "X", "RC-%06d-AAAA".format(i)); repeat(4) { a.wallet.addMovement(id, true, 1_00, "") } }
+        a.engine.sync(); b.engine.sync()
+        val rows = b.wallet.clients.first()
+        assertEquals(12, rows.size); assertTrue(rows.all { it.balance == 4_00L && it.cardCode != null })
+    }
+
+    @Test fun importesYCodigos() {
+        var t = ""; "1200.505".forEach { t = Money.press(t, it) }
+        assertEquals("1200.50", t); assertEquals(1200_50, Money.parse(t)); assertEquals("$1,200.50", Money.typing(t))
+        assertEquals(0, Money.parse("")); assertEquals(1200_00, Money.parse("1200.")); assertEquals("−$40.00", Money.show(-40_00))
+        assertEquals("5", Money.press("0", '5')); assertEquals("0.", Money.press("", '.'))
+        assertEquals("RC-000148-7K2M", CardCode.parse(" rc-000148-7k2m\n")); assertNull(CardCode.parse("7501031311309")); assertNull(CardCode.parse("https://x.com/RC-000148-7K2M"))
+        assertEquals("RC-000148-7K2M", CardCode.parseTyped("rc 000148 7k2m")); assertNull(CardCode.parseTyped("RC-14"))
+    }
+}

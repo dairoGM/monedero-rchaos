@@ -1,0 +1,241 @@
+package com.rchaos.monedero.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.rchaos.monedero.data.AppError
+import com.rchaos.monedero.data.AuthRepository
+import com.rchaos.monedero.data.CardLookup
+import com.rchaos.monedero.data.ClientRow
+import com.rchaos.monedero.data.DayTotals
+import com.rchaos.monedero.data.Receipt
+import com.rchaos.monedero.data.SyncManager
+import com.rchaos.monedero.data.UserDto
+import com.rchaos.monedero.data.WalletRepository
+import com.rchaos.monedero.ui.screens.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class UiState(val ready: Boolean = false, val register: Boolean = false, val busy: Boolean = false, val error: String? = null, val users: UsersState = UsersState(), val receipt: Receipt? = null)
+
+@HiltViewModel
+class AppViewModel @Inject constructor(private val auth: AuthRepository, val wallet: WalletRepository, val sync: SyncManager) : ViewModel() {
+    private val _ui = MutableStateFlow(UiState())
+    val ui = _ui.asStateFlow()
+    val user = auth.user
+
+    init {
+        viewModelScope.launch {
+            val first = user.value == null && auth.needsMaster() == true
+            _ui.update { it.copy(ready = true, register = first) }
+        }
+    }
+
+    fun clearError() = _ui.update { it.copy(error = null) }
+
+    /** Una accion a la vez: evita registrar dos veces el mismo cobro por un doble toque. */
+    private fun run(then: () -> Unit = {}, block: suspend () -> Unit) {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            val error = try { block(); null } catch (e: AppError) { e.message }
+            _ui.update { it.copy(busy = false, error = error) }
+            if (error == null) then()
+        }
+    }
+
+    fun login(u: String, p: String) = run {
+        // La app pudo abrirse sin conexion antes de que existiera la cuenta master.
+        if (!auth.hasAccounts() && auth.needsMaster() == true) _ui.update { it.copy(register = true) }
+        else { auth.login(u, p); sync.request() }
+    }
+    fun register(n: String, u: String, p: String) = run {
+        auth.register(n, u, p); _ui.update { it.copy(register = false) }; sync.request()
+    }
+    fun changePassword(a: String, b: String) = run { auth.changePassword(a, b); sync.request() }
+    fun logout() { auth.logout(); clearError() }
+
+    fun resolve(code: String, then: (CardLookup) -> Unit) = viewModelScope.launch {
+        // Si parece libre, antes se comprueba que otro telefono no la haya asignado ya.
+        var r = wallet.lookup(code)
+        if (r == CardLookup.Free) { sync.freshen(); r = wallet.lookup(code) } else sync.request()
+        then(r)
+    }
+
+    fun createClient(first: String, last: String, code: String, then: (String) -> Unit) {
+        var id = ""
+        run({ then(id) }) { id = wallet.createClient(first, last, code); sync.changed() }
+    }
+    fun assignCard(id: String, code: String, then: () -> Unit) = run(then) { wallet.assignCard(id, code); sync.changed() }
+    fun updateClient(id: String, first: String, last: String, active: Boolean, then: () -> Unit) = run(then) { wallet.updateClient(id, first, last, active); sync.changed() }
+
+    fun addMovement(c: ClientRow, isIn: Boolean, cents: Long, note: String, then: () -> Unit) = run(then) {
+        if (!isIn) sync.freshen()
+        val r = wallet.addMovement(c.id, isIn, cents, note)
+        _ui.update { it.copy(receipt = r) }
+        sync.changed()
+    }
+
+    fun loadUsers() = viewModelScope.launch {
+        _ui.update { it.copy(users = it.users.copy(error = null)) }
+        val s = try { UsersState(auth.users()) } catch (e: AppError) { UsersState(null, e.message) }
+        _ui.update { it.copy(users = s) }
+    }
+    fun saveUser(id: String?, n: String, u: String, role: String, active: Boolean, p: String, then: () -> Unit) = run(then) { auth.saveUser(id, n, u, role, active, p) }
+    fun dismiss(opId: String) = viewModelScope.launch { wallet.dismiss(opId) }
+}
+
+@Composable
+fun AppRoot(vm: AppViewModel = hiltViewModel()) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val user by vm.user.collectAsStateWithLifecycle()
+    val u = user
+    when {
+        u == null && !ui.ready -> LoadingScreen()
+        u == null && ui.register -> RegisterScreen(ui.busy, ui.error, vm::register)
+        u == null -> LoginScreen(ui.busy, ui.error, vm::login)
+        u.mustChange -> ChangePasswordScreen(ui.busy, ui.error, vm::changePassword, vm::logout)
+        else -> Main(vm, ui, u)
+    }
+}
+
+private val TABS = setOf("home", "clients", "client/{id}", "users", "sync")
+
+@Composable
+private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val outbox by vm.wallet.outbox.collectAsStateWithLifecycle(emptyList())
+    val sync by vm.sync.state.collectAsStateWithLifecycle()
+    val go: (String) -> Unit = { nav.open(it) }
+    LaunchedEffect(route) { vm.clearError() }
+
+    Column(Modifier.fillMaxSize().background(C.Bg)) {
+        Box(Modifier.weight(1f)) {
+            NavHost(nav, "home") {
+                composable("home") {
+                    val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
+                    val recent by remember { vm.wallet.recent(5) }.collectAsStateWithLifecycle(emptyList())
+                    val today = Dates.startOfToday()
+                    val totals by remember(today) { vm.wallet.totalsFrom(today) }.collectAsStateWithLifecycle(DayTotals(0, 0))
+                    HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals, recent), go, vm::logout)
+                }
+                composable("clients") {
+                    val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
+                    ClientsScreen(clients, go)
+                }
+                composable("client/{id}") { e ->
+                    val lines by remember { vm.wallet.movements(e.id()).map(::withBalance) }.collectAsStateWithLifecycle(emptyList())
+                    WithClient(vm, e.id()) { ClientScreen(it, lines, me.isMaster, nav::popBackStack, go) }
+                }
+                composable("history/{id}") { e ->
+                    val lines by remember { vm.wallet.movements(e.id()).map(::withBalance) }.collectAsStateWithLifecycle(emptyList())
+                    WithClient(vm, e.id()) { HistoryScreen(it, lines, nav::popBackStack) }
+                }
+                composable("amount/{id}/{isIn}") { e ->
+                    val isIn = e.arguments?.getString("isIn") == "true"
+                    WithClient(vm, e.id()) { c ->
+                        AmountScreen(c, isIn, ui.busy, ui.error, nav::popBackStack, { cents, note ->
+                            vm.addMovement(c, isIn, cents, note) { nav.navigate("receipt") { popUpTo("client/{id}") } }
+                        })
+                    }
+                }
+                composable("receipt") {
+                    val r = ui.receipt
+                    if (r != null) ReceiptScreen(r, outbox.none { it.ref == r.movement.id }, { nav.navigate("scan") { popUpTo("home") } }, { nav.popBackStack() })
+                }
+                composable("scan?client={client}", listOf(navArgument("client") { type = NavType.StringType; nullable = true })) { e ->
+                    val target = e.arguments?.getString("client")
+                    var free by remember { mutableStateOf<String?>(null) }
+                    var round by remember { mutableStateOf(0) }
+                    androidx.compose.runtime.key(round) {
+                        ScannerScreen(if (target == null) "Leer tarjeta" else "Leer tarjeta nueva", nav::popBackStack, { code ->
+                            vm.resolve(code) { r ->
+                                when {
+                                    r is CardLookup.Owned && target == null -> nav.navigate("client/${r.client.id}") { popUpTo("home") }
+                                    r is CardLookup.Owned && r.client.id == target -> nav.popBackStack()
+                                    r is CardLookup.Owned || r is CardLookup.Retired -> nav.navigate("taken/$code?client=${target.orEmpty()}") { popUpTo("scan?client={client}") { inclusive = true } }
+                                    target == null -> nav.navigate("new/$code") { popUpTo("home") }
+                                    else -> free = code
+                                }
+                            }
+                        }, ui.error)
+                    }
+                    val code = free
+                    if (code != null && target != null) WithClient(vm, target) { c ->
+                        Confirm("¿Asignar $code?", if (c.cardCode == null) "Será la tarjeta de ${c.name}." else "Será la tarjeta de ${c.name}. La anterior, ${c.cardCode}, deja de servir y no se puede volver a usar.", "Asignar", {
+                            free = null; vm.assignCard(target, code) { nav.navigate("client/$target") { popUpTo("home") } }
+                        }, { free = null; round++ })
+                    }
+                }
+                composable("new/{code}") { e ->
+                    val code = e.arguments?.getString("code").orEmpty()
+                    NewCardScreen(code, ui.busy, ui.error, nav::popBackStack) { a, b -> vm.createClient(a, b, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
+                }
+                composable("taken/{code}?client={client}") { e ->
+                    val code = e.arguments?.getString("code").orEmpty(); val target = e.arguments?.getString("client").orEmpty()
+                    var r by remember { mutableStateOf<CardLookup?>(null) }
+                    LaunchedEffect(code) { r = vm.wallet.lookup(code) }
+                    val owner = (r as? CardLookup.Owned)?.client ?: (r as? CardLookup.Retired)?.client
+                    if (owner != null) CardTakenScreen(code, r is CardLookup.Retired, owner, nav::popBackStack,
+                        { nav.navigate(if (target.isEmpty()) "scan" else "scan?client=$target") { popUpTo("taken/{code}?client={client}") { inclusive = true } } },
+                        { nav.navigate("client/${owner.id}") { popUpTo("home") } })
+                }
+                composable("edit/{id}") { e ->
+                    WithClient(vm, e.id()) { c -> EditClientScreen(c, ui.busy, ui.error, nav::popBackStack, { a, b, on -> vm.updateClient(c.id, a, b, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }) }
+                }
+                composable("users") {
+                    LaunchedEffect(Unit) { vm.loadUsers() }
+                    UsersScreen(ui.users, { vm.loadUsers() }, { go("user/new") }, { go("user/${it.id}") })
+                }
+                composable("user/{id}") { e ->
+                    val u = ui.users.list?.firstOrNull { it.id == e.id() }
+                    if (u != null || e.id() == "new") UserFormScreen(u, u?.id == me.id, ui.busy, ui.error, nav::popBackStack) { n, un, role, on, p -> vm.saveUser(u?.id, n, un, role, on, p) { nav.popBackStack() } }
+                }
+                composable("sync") {
+                    val last by vm.wallet.lastSync.collectAsStateWithLifecycle(null)
+                    SyncScreen(sync, last, outbox, vm.sync::request) { vm.dismiss(it) }
+                }
+            }
+        }
+        if (route in TABS) BottomBar(if (route == "client/{id}") "clients" else route.orEmpty(), me.isMaster, outbox.size, go)
+    }
+}
+
+private fun androidx.navigation.NavBackStackEntry.id() = arguments?.getString("id").orEmpty()
+
+private fun NavHostController.open(route: String) = navigate(route) {
+    launchSingleTop = true
+    if (route in TABS) { popUpTo("home") { inclusive = route == "home" } }
+}
+
+@Composable
+private fun WithClient(vm: AppViewModel, id: String, content: @Composable (ClientRow) -> Unit) {
+    val c by remember(id) { vm.wallet.client(id) }.collectAsStateWithLifecycle(null)
+    c?.let { content(it) } ?: Box(Modifier.fillMaxSize().background(C.Bg))
+}

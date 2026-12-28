@@ -1,0 +1,4 @@
+# Copia este archivo como supabase.properties (no se sube a git).
+# Solo la clave publica (publishable). Nunca la contrasena de la base de datos.
+url=https://TU-PROYECTO.supabase.co/
+key=sb_publishable_...

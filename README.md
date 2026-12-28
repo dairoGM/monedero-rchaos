@@ -1,0 +1,110 @@
+# Monedero RCHAO'S
+
+Aplicación Android para un negocio que entrega a sus clientes una tarjeta física con saldo. Se lee la tarjeta con la cámara, se ve el saldo del cliente y se le acredita o descuenta dinero en cada compra. Funciona sin conexión y sincroniza con Supabase cuando vuelve internet.
+
+## Qué hace
+
+- **Leer tarjetas:** QR o código de barras con la cámara, con linterna, o el código escrito a mano. Funciona sin conexión.
+- **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos. Una tarjeta no puede pertenecer a dos clientes.
+- **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo y permite asignar o retirar dinero, con recibo.
+- **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
+- **Clientes:** listado con búsqueda, edición y cambio de tarjeta por pérdida o daño.
+- **Usuarios:** una cuenta master y operadores. El master crea cuentas y las desactiva.
+- **Sincronizar:** cada cambio se guarda primero en el teléfono y se envía después. La app muestra lo que está en espera y lo que el servidor rechazó.
+
+## Tecnología
+
+| Parte | Tecnología |
+| --- | --- |
+| Lenguaje e interfaz | Kotlin 1.9, Jetpack Compose, Material 3, Navigation Compose |
+| Cámara y códigos | CameraX y ML Kit, con el modelo incluido en la app |
+| Datos en el teléfono | Room (SQLite) y EncryptedSharedPreferences para la sesión |
+| Sincronización | WorkManager, Retrofit y Gson |
+| Inyección de dependencias | Hilt |
+| Servidor | Supabase: PostgreSQL con RLS y funciones en PL/pgSQL |
+| Pruebas | Robolectric, Compose UI Test, Roborazzi y PGlite (PostgreSQL en memoria, con Node) |
+| Códigos para la imprenta | Node.js con `qrcode` |
+
+Android 8 (API 26) o superior, en `arm64-v8a` y `armeabi-v7a`.
+
+### Cómo funciona la sincronización
+
+- Cada movimiento lleva un identificador único creado en el teléfono. Si se corta la conexión y se reenvía, el servidor no lo aplica dos veces.
+- El servidor vuelve a comprobar los permisos, la tarjeta y el importe de cada operación.
+- El dinero se guarda en centavos, como número entero, para que no haya errores de redondeo.
+
+### Estructura
+
+```
+app/src/main/kotlin/com/rchaos/monedero/
+  data/        reglas, base local, sesión, API y sincronización
+  ui/          tema, componentes, navegación y pantallas
+app/src/test/  pruebas de sincronización, recorrido y capturas
+supabase/      esquema SQL y sus pruebas
+tarjetas/      generador de códigos QR para la imprenta
+```
+
+## Instalar
+
+1. Compila la APK (ver más abajo) y cópiala al teléfono (Android 8 o superior) y ábrela.
+2. Permite instalar desde ese origen cuando Android lo pida.
+3. Con internet, abre la app y crea la cuenta master. **La primera cuenta que se registra es la master**, así que hazlo antes de repartir la APK.
+4. En **Usuarios**, crea las cuentas del resto. Cada persona cambia su contraseña al entrar por primera vez.
+
+La primera entrada en cada teléfono necesita internet. Después se puede entrar y trabajar sin conexión.
+
+## Reglas
+
+- Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
+- Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
+- Operadores y master asignan y retiran saldo y registran clientes. Solo el master edita clientes, cambia tarjetas y gestiona usuarios.
+- Con conexión no se puede retirar más del saldo. Sin conexión se usa el último saldo conocido: si dos teléfonos cobran a la vez y el saldo queda negativo, la app lo avisa.
+- Un movimiento no se edita ni se borra: se corrige con otro movimiento.
+
+## Compilar
+
+1. Instala JDK 17 o superior y el SDK de Android, con su ruta en `local.properties`.
+2. Copia `supabase.properties.example` como `supabase.properties` y pon la dirección y la clave pública de tu proyecto de Supabase.
+3. Compila:
+
+```
+./gradlew assembleRelease
+```
+
+La APK queda en `app/build/outputs/apk/release/`. Para una versión nueva, sube `versionCode` y `versionName` en `app/build.gradle.kts`.
+
+### Clave de firma
+
+`keystore/` contiene la clave con la que se firma la APK y su contraseña. No está en git. **Guarda una copia en lugar seguro**: sin ella no se pueden publicar actualizaciones que se instalen encima de la app actual.
+
+## Servidor
+
+`supabase/001_esquema.sql` crea todo lo necesario en una base vacía. Crea la cuenta master en cuanto lo apliques: hasta entonces, quien conozca la dirección y la clave pública puede registrarla. La app solo lleva la clave pública. Las tablas están cerradas y todo pasa por las funciones `app_*`, que comprueban la sesión y el rol.
+
+Nunca pongas la contraseña de la base de datos en este repositorio ni en la app.
+
+## Pruebas
+
+```
+cd supabase/test && npm install
+npm test                              # reglas del servidor
+PORT=54998 node servidor.mjs          # servidor de prueba, déjalo abierto
+```
+
+En otra terminal, de una en una, porque comparten el servidor de prueba:
+
+```
+MONEDERO_URL=http://127.0.0.1:54998/ ./gradlew testDebugUnitTest --tests '*SincronizacionTest' --tests '*CapturasTest'
+MONEDERO_URL=http://127.0.0.1:54998/ ./gradlew testDebugUnitTest --tests '*RecorridoTest'
+```
+
+Las imágenes de cada pantalla quedan en `capturas/`.
+
+## Tarjetas para la imprenta
+
+```
+cd tarjetas && npm install
+node generar.mjs 101 100     # 100 tarjetas a partir de la 000101
+```
+
+Crea una carpeta con `codigos.csv` y un QR en SVG por tarjeta. Imprime el QR oscuro sobre fondo blanco, con su margen, de 2 cm de lado como mínimo. Prueba una tarjeta impresa antes de encargar el lote.
