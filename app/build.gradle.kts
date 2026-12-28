@@ -27,8 +27,8 @@ android {
         applicationId = "com.rchaos.monedero"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.7.2"
+        versionCode = 14
+        versionName = "1.8.0"
         buildConfigField("String", "SUPABASE_URL", "\"${supabase.getProperty("url")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${supabase.getProperty("key")}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -107,6 +107,7 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.mlkit.barcode) // modelo incluido en la APK: lee sin conexion
+    implementation(libs.zxing.core) // crea el QR de las tarjetas; ML Kit solo lee
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

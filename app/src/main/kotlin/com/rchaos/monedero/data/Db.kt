@@ -78,8 +78,8 @@ interface WalletDao {
     @Query("SELECT * FROM cards WHERE code = :code") suspend fun card(code: String): CardEntity?
     @Query("SELECT * FROM movements WHERE clientId = :id ORDER BY at DESC, id DESC") fun movements(id: String): Flow<List<MovementEntity>>
     @Query("""SELECT m.id, m.clientId, c.firstName || ' ' || c.lastName AS name, m.isIn, m.cents, m.at, m.status
-        FROM movements m JOIN clients c ON c.id = m.clientId AND c.deleted = 0 WHERE m.status < 2 ORDER BY m.at DESC, m.id DESC LIMIT :n""")
-    fun recent(n: Int): Flow<List<RecentRow>>
+        FROM movements m JOIN clients c ON c.id = m.clientId AND c.deleted = 0 WHERE m.status < 2 AND (m.isIn = 0 OR NOT :onlyOut) ORDER BY m.at DESC, m.id DESC LIMIT :n""")
+    fun recent(n: Int, onlyOut: Boolean): Flow<List<RecentRow>>
     @Query("""SELECT COALESCE(SUM(CASE WHEN isIn THEN cents ELSE 0 END), 0) AS totalIn,
         COALESCE(SUM(CASE WHEN isIn THEN 0 ELSE cents END), 0) AS totalOut,
         COALESCE(SUM(CASE WHEN isIn THEN usd END), 0) AS usdIn FROM movements WHERE at >= :from AND status < 2""")

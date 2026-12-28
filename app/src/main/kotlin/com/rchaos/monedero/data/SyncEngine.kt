@@ -11,14 +11,14 @@ import kotlinx.coroutines.sync.withLock
  * Envia la cola en orden y descarga lo que cambio en el servidor.
  *
  * Cada operacion se envia con la sesion de quien la hizo. Si esa sesion ya no vale
- * (cuenta desactivada o clave cambiada), la envia el master en su nombre. Mientras
+ * (cuenta desactivada o clave cambiada), la envia el gerente en su nombre. Mientras
  * nadie pueda enviarla la cola se detiene ahi: las siguientes podrian depender de ella.
  */
 class SyncEngine(private val api: Api, private val db: WalletDb, private val session: SessionStore, private val pageSize: Int = 1000) {
     private val dao = db.dao()
     private val mutex = Mutex()
 
-    /** Devuelve false si quedaron cambios que necesitan que entre su autor o el master. */
+    /** Devuelve false si quedaron cambios que necesitan que entre su autor o el gerente. */
     suspend fun sync(): Boolean = mutex.withLock {
         val me = session.currentAccount() ?: throw AppError.Unauthorized()
         val myToken = me.token!!

@@ -8,10 +8,12 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos, y teléfono y WhatsApp opcionales. Una tarjeta no puede pertenecer a dos clientes. La app genera un PIN de 4 números para el cliente, que se puede cambiar.
 - **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo en CUP y permite asignar o retirar dinero, con recibo.
 - **USD a CUP:** las entregas se reciben en USD y se acreditan en CUP con la tasa de cambio de ese momento. Al abrir una tarjeta se descuenta además un porcentaje de apertura.
-- **Configuración:** el master define el importe inicial, la tasa de cambio y el porcentaje de apertura que aparecen ya escritos al asignar una tarjeta. La tasa aparece también al asignar saldo; si no hay ninguna configurada, se propone la última usada. Se pueden cambiar en cada asignación.
+- **Configuración:** el gerente define el importe inicial, la tasa de cambio y el porcentaje de apertura que aparecen ya escritos al asignar una tarjeta. La tasa aparece también al asignar saldo; si no hay ninguna configurada, se propone la última usada. Se pueden cambiar en cada asignación.
+- **Retiros en dos pasos:** quien atiende escribe el importe y toca «Siguiente». La pantalla siguiente se le muestra al cliente, que ve cuánto se le va a retirar y escribe su PIN en el mismo teléfono. El botón «Retirar» solo se activa con el PIN correcto.
+- **Tarjetas:** el gerente genera de 1 a 500 tarjetas a la vez, las ve por las dos caras, las exporta para la imprenta y marca las que ya se imprimieron.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.
-- **Usuarios:** una cuenta master y operadores. El master crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
+- **Usuarios:** gerentes y vendedores. El gerente crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
 - **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. La app siempre muestra si hay conexión, lo que está en espera y lo que el servidor rechazó.
 
 ## Tecnología
@@ -25,7 +27,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 | Inyección de dependencias | Hilt |
 | Servidor | Supabase: PostgreSQL con RLS y funciones en PL/pgSQL |
 | Pruebas | Robolectric, Compose UI Test, Roborazzi y PGlite (PostgreSQL en memoria, con Node) |
-| Códigos para la imprenta | Node.js con `qrcode` |
+| Tarjetas para la imprenta | ZXing para el QR, exportadas en PNG desde la app |
 
 Android 8 (API 26) o superior, en `arm64-v8a` y `armeabi-v7a`.
 
@@ -43,14 +45,14 @@ app/src/main/kotlin/com/rchaos/monedero/
   ui/          tema, componentes, navegación y pantallas
 app/src/test/  pruebas de sincronización, recorrido y capturas
 supabase/      esquema SQL y sus pruebas
-tarjetas/      generador de códigos QR para la imprenta
+tarjetas/      generador anterior de códigos QR, con el que se hizo el primer lote
 ```
 
 ## Instalar
 
 1. Compila la APK (ver más abajo) y cópiala al teléfono (Android 8 o superior) y ábrela.
 2. Permite instalar desde ese origen cuando Android lo pida.
-3. Con internet, abre la app y crea la cuenta master. **La primera cuenta que se registra es la master**, así que hazlo antes de repartir la APK.
+3. Con internet, abre la app y crea la cuenta del gerente. **La primera cuenta que se registra es la del gerente**, así que hazlo antes de repartir la APK.
 4. En **Usuarios**, crea las cuentas del resto. Cada persona cambia su contraseña al entrar por primera vez.
 
 La primera entrada en cada teléfono necesita internet. Después se puede entrar y trabajar sin conexión.
@@ -60,12 +62,13 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Saldo de una tarjeta nueva: (importe en USD − % de apertura) × tasa. Ejemplo: 50 USD, 5 % y tasa 950 dan 47.50 × 950 = 45,125.00 CUP.
 - Las asignaciones posteriores no llevan porcentaje: importe en USD × tasa.
 - Los retiros y los saldos van siempre en CUP.
-- Los totales de hoy empiezan de cero a medianoche. El master puede reiniciarlos antes en todos los teléfonos; no borra movimientos ni cambia saldos. «Recibido en USD» es lo entregado por los clientes, antes de descontar la apertura.
+- Los totales de hoy empiezan de cero a medianoche. El gerente puede reiniciarlos antes en todos los teléfonos; no borra movimientos ni cambia saldos. «Recibido en USD» es lo entregado por los clientes, antes de descontar la apertura.
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
-- El PIN identifica al cliente: se ve en su ficha y quien atiende puede compararlo. Para asignar saldo hay que escribirlo en la app; sin PIN no se puede asignar, y el master se lo pone a quien no tenga. Los retiros no lo piden. Después de asignar la tarjeta, solo el master lo cambia.
+- El PIN identifica al cliente. Solo el gerente lo ve en su ficha; el vendedor no, porque lo escribe el cliente. Para asignar o retirar saldo hay que escribirlo en la app; sin PIN no se puede hacer ninguna de las dos cosas, y el gerente se lo pone a quien no tenga. Después de asignar la tarjeta, solo el gerente lo cambia.
 - Al eliminar un cliente, sus tarjetas quedan libres para otro. El saldo se pierde. Sus movimientos se conservan en el servidor, pero no se ven en la app.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
-- Operadores y master asignan y retiran saldo y registran clientes. Solo el master edita clientes, cambia tarjetas y gestiona usuarios.
+- El vendedor lee tarjetas, consulta clientes y retira saldo; ve solo los retiros. Todo lo demás es del gerente: registrar, editar y eliminar clientes, asignar saldo, tarjetas, usuarios y configuración. El servidor comprueba lo mismo.
+- En la base de datos los roles se llaman `master` (gerente) y `operator` (vendedor).
 - Con conexión, el servidor autoriza cada retiro. Si dos teléfonos intentan gastar el mismo saldo a la vez, solo pasa uno y el otro recibe el aviso.
 - Sin conexión se usa el último saldo conocido. Si dos teléfonos cobran así el mismo saldo, queda negativo y la app lo avisa.
 - Un movimiento no se edita ni se borra: se corrige con otro movimiento.
@@ -88,7 +91,9 @@ La APK queda en `app/build/outputs/apk/release/`. Para una versión nueva, sube 
 
 ## Servidor
 
-Los archivos `supabase/*.sql` se aplican en orden sobre una base vacía. Crea la cuenta master en cuanto lo apliques: hasta entonces, quien conozca la dirección y la clave pública puede registrarla. La app solo lleva la clave pública. Las tablas están cerradas y todo pasa por las funciones `app_*`, que comprueban la sesión y el rol.
+Los archivos `supabase/*.sql` se aplican en orden sobre una base vacía. Crea la cuenta del gerente en cuanto lo apliques: hasta entonces, quien conozca la dirección y la clave pública puede registrarla. La app solo lleva la clave pública. Las tablas están cerradas y todo pasa por las funciones `app_*`, que comprueban la sesión y el rol.
+
+Antes de aplicar `010_gerente_vendedor_y_tarjetas.sql` en una base en uso, comprueba que todos los teléfonos hayan sincronizado: desde ese momento el servidor rechaza las altas y las asignaciones de saldo que un vendedor tuviera en espera.
 
 Nunca pongas la contraseña de la base de datos en este repositorio ni en la app.
 
@@ -111,9 +116,9 @@ Las imágenes de cada pantalla quedan en `capturas/`.
 
 ## Tarjetas para la imprenta
 
-```
-cd tarjetas && npm install
-node generar.mjs 101 100     # 100 tarjetas a partir de la 000101
-```
+En la app, como gerente: **Inicio → Tarjetas → Generar**. Las nuevas quedan seleccionadas; «Exportar» guarda en la galería, en `Tarjetas RCHAOS`, una imagen PNG por tarjeta con el anverso arriba y el reverso debajo. Cada cara mide 2160 × 1438 píxeles, unos 640 ppp a 85.6 mm de ancho.
 
-Crea una carpeta con `codigos.csv` y un QR en SVG por tarjeta. Imprime el QR oscuro sobre fondo blanco, con su margen, de 2 cm de lado como mínimo. Prueba una tarjeta impresa antes de encargar el lote.
+- La numeración empieza en la 000101: de la 000001 a la 000100 son el primer lote, hecho con `tarjetas/generar.mjs`. No aparecen en la lista de la app, pero funcionan igual.
+- No uses `generar.mjs` para lotes nuevos: la app no conoce esos códigos y podría repetir el número.
+- El arte es algo más alto que una tarjeta estándar (1.50 de proporción frente a 1.586). Acuerda con la imprenta si recorta o ajusta.
+- Prueba una tarjeta impresa antes de encargar el lote.

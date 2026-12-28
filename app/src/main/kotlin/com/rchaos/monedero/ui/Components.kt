@@ -337,11 +337,11 @@ fun ExchangePanel(ex: Exchange) = Panel(border = C.GoldLine, pad = 12.dp) {
 }
 
 @Composable
-fun Keypad(keyHeight: Dp, onKey: (Char) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun Keypad(keyHeight: Dp, dot: Boolean = true, onKey: (Char) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     listOf("123", "456", "789", ".0<").forEach { line ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             line.forEach { k ->
-                Box(Modifier.weight(1f).height(keyHeight).clip(RoundedCornerShape(14.dp)).background(C.Surface).clickable(role = Role.Button) { onKey(k) }, Alignment.Center) {
+                if (k == '.' && !dot) Box(Modifier.weight(1f)) else Box(Modifier.weight(1f).height(keyHeight).clip(RoundedCornerShape(14.dp)).background(C.Surface).clickable(role = Role.Button) { onKey(k) }, Alignment.Center) {
                     if (k == '<') Icn(Ic.Delete, C.Text, 24.dp, "Borrar") else T(k.toString(), 22, weight = W6)
                 }
             }

@@ -27,7 +27,7 @@ import java.net.URL
 
 /** Atajo de las pruebas: asigna a tasa 1, o retira. */
 private suspend fun WalletRepository.addMovement(id: String, isIn: Boolean, cents: Long, note: String, strict: Boolean = false) =
-    if (isIn) deposit(id, Exchange(cents, 1_00), note, pinOf(id)) else withdraw(id, cents, note, strict)
+    if (isIn) deposit(id, Exchange(cents, 1_00), note, pinOf(id)) else withdraw(id, cents, note, pinOf(id), strict)
 private suspend fun WalletRepository.pinOf(id: String) = client(id).first()?.pin.orEmpty()
 
 /** Dos telefonos contra el esquema real (supabase/test/servidor.mjs). Necesita MONEDERO_URL. */
@@ -58,12 +58,12 @@ class SincronizacionTest {
 
     @Before fun reset() { assumeTrue("sin MONEDERO_URL", url.isNotEmpty()); post("__reset") }
 
-    /** Telefono A con el master y telefono B con un operador. */
-    private suspend fun pair(page: Int = 1000): Pair<Phone, Phone> {
+    /** Telefono A con el gerente y telefono B con un vendedor, salvo que [role] diga otra cosa. */
+    private suspend fun pair(page: Int = 1000, role: String = "operator"): Pair<Phone, Phone> {
         val a = Phone(); val b = Phone(page)
         assertEquals(true, a.auth.needsMaster())
         a.auth.register("Lisandra Gómez", "master", "clave-master")
-        a.auth.saveUser(null, "Ernesto Ruiz", "ernesto", "operator", true, "clave-ernesto")
+        a.auth.saveUser(null, "Ernesto Ruiz", "ernesto", role, true, "clave-ernesto")
         b.auth.login("ernesto", "clave-ernesto")
         assertTrue(b.session.user.value!!.mustChange)
         b.auth.changePassword("clave-ernesto", "nueva-ernesto")
@@ -96,7 +96,7 @@ class SincronizacionTest {
     }
 
     @Test fun mismaTarjetaAsignadaEnDosTelefonosSinConexion() = runBlocking {
-        val (a, b) = pair()
+        val (a, b) = pair(role = "master")
         val ana = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA")
         val beto = b.wallet.createClient("Beto", "Sosa", "RC-000001-AAAA"); b.wallet.addMovement(beto, true, 50_00, "")
         a.engine.sync(); b.engine.sync(); a.engine.sync()
@@ -122,20 +122,51 @@ class SincronizacionTest {
     @Test fun cambioDeTarjetaConservaSaldoYAnulaLaVieja() = runBlocking {
         val (a, b) = pair()
         val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); a.wallet.addMovement(id, true, 100_00, ""); a.engine.sync(); b.engine.sync()
-        rejects("master") { b.wallet.assignCard(id, "RC-000002-BBBB") }
-        rejects("master") { b.wallet.updateClient(id, "Xenia", "Yera", true) }
+        rejects("gerente") { b.wallet.assignCard(id, "RC-000002-BBBB") }
+        rejects("gerente") { b.wallet.updateClient(id, "Xenia", "Yera", true) }
         a.wallet.assignCard(id, "RC-000002-BBBB"); a.wallet.updateClient(id, "Ana María", "Ruiz", true)
         a.engine.sync(); b.engine.sync()
         assertTrue(b.wallet.lookup("RC-000001-AAAA") is CardLookup.Retired)
         val c = (b.wallet.lookup("RC-000002-BBBB") as CardLookup.Owned).client
         assertEquals("Ana María Ruiz", c.name); assertEquals(100_00, c.balance); assertEquals(1, b.wallet.clients.first().size)
-        rejects("ya fue asignada") { b.wallet.createClient("Otro", "Más", "RC-000001-AAAA") }
+        rejects("ya fue asignada") { a.wallet.createClient("Otro", "Más", "RC-000001-AAAA") }
         a.wallet.updateClient(id, "Ana María", "Ruiz", false); a.engine.sync(); b.engine.sync()
-        rejects("desactivado") { b.wallet.addMovement(id, true, 1, "") }
+        rejects("desactivado") { b.wallet.addMovement(id, false, 1, "") }
     }
 
-    @Test fun cambiosDeUnUsuarioDesactivadoLosEnviaElMaster() = runBlocking {
+    @Test fun elVendedorSoloRetira() = runBlocking {
         val (a, b) = pair()
+        val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA", pin = "0482"); a.wallet.addMovement(id, true, 100_00, ""); a.engine.sync(); b.engine.sync()
+        rejects("gerente") { b.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB") }
+        rejects("gerente") { b.wallet.deposit(id, Exchange(10_00, 950_00), "", "0482") }
+        rejects("gerente") { b.wallet.deleteClient(id) }
+        assertTrue(b.outbox().isEmpty())
+        // Lo que solo esta en el servidor lo rechaza el servidor.
+        rejects("gerente") { b.auth.users() }; rejects("gerente") { b.auth.saveOpening(OpeningDefaults()) }; rejects("gerente") { b.auth.resetTotals() }
+        rejects("gerente") { b.auth.cards() }; rejects("gerente") { b.auth.createCards(1) }; rejects("gerente") { b.auth.markCards(listOf("RC-000101-AAAA"), true) }
+        rejects("PIN inválido") { b.wallet.withdraw(id, 30_00, "", "1111") }
+        b.wallet.withdraw(id, 30_00, "", "0482"); b.engine.sync(); a.engine.sync()
+        assertTrue(b.outbox().isEmpty()); assertEquals(70_00L, a.balance(id))
+        assertEquals(listOf(30_00L), b.wallet.recent(5, onlyOut = true).first().map { it.cents }); assertEquals(2, b.wallet.recent(5).first().size)
+    }
+
+    @Test fun tarjetasGeneradas() = runBlocking {
+        val (a, _) = pair()
+        assertTrue(a.auth.cards().isEmpty())
+        val codes = a.auth.createCards(3)
+        assertEquals(3, codes.toSet().size); codes.forEach { assertEquals(it, CardCode.parse(it)) }
+        val id = a.wallet.createClient("Ana", "Ruiz", codes[0]); a.engine.sync()
+        val list = a.auth.markCards(codes.take(2), true)
+        assertEquals(codes.toSet(), list.filter { it.code in codes }.map { it.code }.toSet()); assertEquals(codes.take(2).toSet(), list.filter { it.printedAt != null }.map { it.code }.toSet())
+        assertEquals("Ana Ruiz", list.first { it.code == codes[0] }.client); assertNull(list.first { it.code == codes[1] }.client)
+        assertTrue(a.auth.markCards(codes, false).all { it.printedAt == null })
+        a.wallet.assignCard(id, codes[1]); a.engine.sync()
+        a.auth.cards().let { l -> assertTrue(l.first { it.code == codes[0] }.retired); assertEquals("Ana Ruiz", l.first { it.code == codes[1] }.client) }
+        assertTrue(a.auth.createCards(2).none { it in codes })
+    }
+
+    @Test fun cambiosDeUnUsuarioDesactivadoLosEnviaElGerente() = runBlocking {
+        val (a, b) = pair(role = "master")
         val id = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); b.wallet.addMovement(id, true, 100_00, "")
         val e = a.auth.users().first { it.username == "ernesto" }
         a.auth.saveUser(e.id, e.name, e.username, e.role, false, null)
@@ -152,7 +183,7 @@ class SincronizacionTest {
     }
 
     @Test fun entrarSinConexion() = runBlocking {
-        val (a, b) = pair()
+        val (a, b) = pair(role = "master")
         b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); b.auth.logout()
         rejects("incorrectos") { b.offAuth.login("ernesto", "clave-ernesto") }
         rejects("primera vez") { b.offAuth.login("master", "clave-master") }
@@ -186,25 +217,27 @@ class SincronizacionTest {
     }
 
     @Test fun pinDelCliente() = runBlocking {
-        val (a, b) = pair()
+        val (a, b) = pair(role = "master")
         repeat(50) { assertNull(Check.pin(Check.newPin())) }
         val used = (0..8999).map { "%04d".format(it) }.toSet(); repeat(20) { assertTrue(Check.newPin(used) >= "9000") }
         val ana = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA", pin = "0482"); b.engine.sync(); a.engine.sync()
         assertEquals("0482", a.wallet.client(ana).first()!!.pin); assertEquals(setOf("0482"), a.wallet.pins()); assertTrue(a.wallet.pins(ana).isEmpty())
         rejects("otro cliente") { a.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", pin = "0482") }
         rejects("4 números") { a.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", pin = "12") }
-        rejects("master") { b.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "7777") }
+
         a.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "7777"); a.engine.sync(); b.engine.sync()
         assertTrue(a.outbox().isEmpty()); assertEquals("7777", b.wallet.client(ana).first()!!.pin)
-        // Asignar saldo exige el PIN vigente; retirar no.
-        for (p in listOf("", "0482", "777")) rejects("PIN incorrecto") { b.wallet.deposit(ana, Exchange(10_00, 950_00), "", p) }
+        // Asignar y retirar exigen el PIN vigente.
+        for (p in listOf("", "0482", "777")) rejects("PIN inválido") { b.wallet.deposit(ana, Exchange(10_00, 950_00), "", p) }
         assertEquals(0L, b.balance(ana)); assertTrue(b.outbox().isEmpty())
-        b.wallet.deposit(ana, Exchange(10_00, 950_00), "", "7777"); b.wallet.withdraw(ana, 100_00, ""); assertEquals(9_400_00L, b.balance(ana)); b.engine.sync()
+        b.wallet.deposit(ana, Exchange(10_00, 950_00), "", "7777")
+        for (p in listOf("", "0482", "777")) rejects("PIN inválido") { b.wallet.withdraw(ana, 100_00, "", p) }
+        assertEquals(9_500_00L, b.balance(ana)); b.wallet.withdraw(ana, 100_00, "", "7777"); assertEquals(9_400_00L, b.balance(ana)); b.engine.sync()
         rejects("genera uno") { a.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "") }
         // Anterior al PIN: se edita sin ponerselo.
         a.db.dao().putClients(listOf(ClientEntity("viejo", "Eva", "Paz", true, 1))); a.wallet.updateClient("viejo", "Eva", "Pérez", true, pin = "")
         assertEquals("", a.wallet.client("viejo").first()!!.pin)
-        rejects("no tiene PIN") { a.wallet.deposit("viejo", Exchange(10_00, 950_00), "", "") }
+        rejects("no tiene PIN") { a.wallet.deposit("viejo", Exchange(10_00, 950_00), "", "") }; rejects("no tiene PIN") { a.wallet.withdraw("viejo", 1_00, "", "") }
         // Sin conexion dos telefonos pueden coincidir: no se pierde ninguna alta.
         a.wallet.createClient("Leo", "Gil", "RC-000003-CCCC", pin = "5555"); val c = b.wallet.createClient("Mía", "Gil", "RC-000004-DDDD", pin = "5555")
         a.db.dao().dequeue(a.outbox().first { it.clientId == "viejo" }.opId); a.engine.sync(); b.engine.sync(); a.engine.sync()
@@ -212,24 +245,24 @@ class SincronizacionTest {
     }
 
     @Test fun aperturaYAsignacionEnUsd() = runBlocking {
-        val (a, b) = pair()
+        val (a, b) = pair(role = "master")
         assertEquals(OpeningDefaults(50_00, 5_00), b.wallet.opening.first()); assertNull(b.wallet.suggested.first().rate)
         val id = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA", opening = Exchange(50_00, 950_00, 5_00))
         assertEquals(45_125_00L, b.balance(id))
         b.engine.sync(); a.engine.sync()
         assertEquals(45_125_00L, a.balance(id)); assertEquals(Exchange(50_00, 950_00, 5_00), a.wallet.movements(id).first().single().exchange); assertEquals(950_00L, a.wallet.lastRate.first())
-        a.wallet.deposit(id, Exchange(20_00, 960_50), "", a.wallet.pinOf(id)); a.wallet.withdraw(id, 1_000_00, "")
+        a.wallet.deposit(id, Exchange(20_00, 960_50), "", a.wallet.pinOf(id)); a.wallet.withdraw(id, 1_000_00, "", a.wallet.pinOf(id))
         a.engine.sync(); b.engine.sync()
         assertTrue(a.outbox().isEmpty()); assertEquals(45_125_00L + 19_210_00 - 1_000_00, b.balance(id))
         assertNull(b.wallet.movements(id).first().first { !it.isIn }.exchange); assertEquals(OpeningDefaults(50_00, 5_00, 960_50), b.wallet.suggested.first())
-        rejects("master") { b.auth.saveOpening(OpeningDefaults()) }
+
         val d = OpeningDefaults(25_50, 7_50, 970_00); assertEquals(d, a.auth.saveOpening(d)); b.engine.sync(); assertEquals(d, b.wallet.opening.first()); assertEquals(d, b.wallet.suggested.first())
         // Sin tasa, como guarda una app anterior: se conserva la que habia.
         a.auth.saveOpening(OpeningDefaults(30_00, 5_00)); b.engine.sync(); assertEquals(OpeningDefaults(30_00, 5_00, 970_00), b.wallet.opening.first())
         // Reiniciar pone a cero los totales de los dos telefonos sin tocar saldos ni movimientos.
         val day = System.currentTimeMillis() - 3_600_000; val saldo = b.balance(id)
         assertEquals(DayTotals(45_125_00L + 19_210_00, 1_000_00, 70_00) to null, b.wallet.totals(day).first())
-        rejects("master") { b.auth.resetTotals() }
+
         val corte = a.auth.resetTotals(); a.wallet.keepTotalsReset(corte); b.engine.sync()
         for (t in listOf(a, b)) assertEquals(DayTotals(0, 0, 0) to corte, t.wallet.totals(day).first())
         assertEquals(saldo, b.balance(id)); assertEquals(3, b.wallet.movements(id).first().size)
@@ -244,7 +277,7 @@ class SincronizacionTest {
     @Test fun eliminarClienteLiberaLaTarjeta() = runBlocking {
         val (a, b) = pair(); val card = "RC-000001-AAAA"
         val ana = a.wallet.createClient("Ana", "Ruiz", card); a.wallet.addMovement(ana, true, 100_00, ""); a.engine.sync(); b.engine.sync()
-        rejects("master") { b.wallet.deleteClient(ana) }
+        rejects("gerente") { b.wallet.deleteClient(ana) }
         // Sin conexion: se elimina y la tarjeta se da a otro cliente en el mismo telefono.
         a.wallet.deleteClient(ana)
         assertEquals(CardLookup.Free, a.wallet.lookup(card)); assertTrue(a.wallet.clients.first().isEmpty()); assertTrue(a.wallet.recent(5).first().isEmpty())
@@ -282,7 +315,7 @@ class SincronizacionTest {
         b.auth.login("ernesto", "nueva-ernesto"); until("master", "ernesto")
         pb.cancelAndJoin(); until("master")                                // cerrar la app
         assertNotNull(a.auth.users().first { it.username == "ernesto" }.seenAgo)
-        rejects("master") { b.auth.users() }
+        rejects("gerente") { b.auth.users() }
         pa.cancelAndJoin()
     }
 

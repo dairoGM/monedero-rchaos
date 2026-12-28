@@ -1,5 +1,8 @@
 package com.rchaos.monedero.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +15,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -39,6 +43,7 @@ import com.rchaos.monedero.data.UserDto
 import com.rchaos.monedero.data.WalletRepository
 import com.rchaos.monedero.ui.screens.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,10 +52,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class UiState(val ready: Boolean = false, val register: Boolean = false, val busy: Boolean = false, val error: String? = null, val users: UsersState = UsersState(), val receipt: Receipt? = null)
+data class UiState(val ready: Boolean = false, val register: Boolean = false, val busy: Boolean = false, val error: String? = null, val users: UsersState = UsersState(), val receipt: Receipt? = null, val cards: CardsState = CardsState())
 
 @HiltViewModel
-class AppViewModel @Inject constructor(private val auth: AuthRepository, val wallet: WalletRepository, val sync: SyncManager, val sounds: CardSounds) : ViewModel() {
+class AppViewModel @Inject constructor(private val auth: AuthRepository, val wallet: WalletRepository, val sync: SyncManager, val sounds: CardSounds, private val exporter: CardExporter) : ViewModel() {
     private val _ui = MutableStateFlow(UiState())
     val ui = _ui.asStateFlow()
     val user = auth.user
@@ -76,7 +81,7 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
     }
 
     fun login(u: String, p: String) = run {
-        // La app pudo abrirse sin conexion antes de que existiera la cuenta master.
+        // La app pudo abrirse sin conexion antes de que existiera la cuenta del gerente.
         if (!auth.hasAccounts() && auth.needsMaster() == true) _ui.update { it.copy(register = true) }
         else { auth.login(u, p); sync.request() }
     }
@@ -84,7 +89,7 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
         auth.register(n, u, p); _ui.update { it.copy(register = false) }; sync.request()
     }
     fun changePassword(a: String, b: String) = run { auth.changePassword(a, b); sync.request() }
-    fun logout() { auth.logout(); clearError() }
+    fun logout() { auth.logout(); clearError(); exporting?.cancel(); cards { CardsState() } }
 
     fun resolve(code: String, then: (CardLookup) -> Unit) = viewModelScope.launch {
         // Otro telefono puede haberla asignado, o liberado y dado a otro cliente.
@@ -110,10 +115,10 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
         sync.changed()
     }
 
-    fun withdraw(c: ClientRow, cents: Long, note: String, then: () -> Unit) = run(then) {
+    fun withdraw(c: ClientRow, cents: Long, note: String, pin: String, then: () -> Unit) = run(then) {
         // Con conexion el servidor autoriza el retiro: dos telefonos no pueden gastar el mismo saldo.
         val strict = sync.freshen()
-        val r = wallet.withdraw(c.id, cents, note, strict)
+        val r = wallet.withdraw(c.id, cents, note, pin, strict)
         if (strict) { sync.schedule(); sync.freshen(8000); wallet.settle(r) }
         _ui.update { it.copy(receipt = r) }
         sync.changed()
@@ -124,6 +129,26 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
         val s = try { UsersState(auth.users()) } catch (e: AppError) { UsersState(null, e.message) }
         _ui.update { it.copy(users = s) }
     }
+    private fun cards(change: (CardsState) -> CardsState) = _ui.update { it.copy(cards = change(it.cards)) }
+    fun loadCards() = viewModelScope.launch {
+        try { val l = auth.cards(); cards { it.copy(list = l, error = null) } } catch (e: AppError) { cards { it.copy(list = null, error = e.message) } }
+    }
+    fun pickCards(codes: Set<String>) = cards { it.copy(picked = codes, saved = emptyList(), failed = null) }
+    /** Las nuevas quedan seleccionadas, para exportarlas a continuacion. */
+    fun createCards(n: Int, then: () -> Unit) = run(then) { pickCards(auth.createCards(n).toSet()) }
+    fun markCards(codes: List<String>, printed: Boolean) = run { val l = auth.markCards(codes, printed); cards { it.copy(list = l, picked = it.picked - codes.toSet(), saved = emptyList()) } }
+    private var exporting: Job? = null
+    /** Va aparte de [run]: un lote grande tarda y mientras tanto se puede seguir retirando saldo. */
+    fun exportCards(codes: List<String>) {
+        if (exporting?.isActive == true) return
+        cards { it.copy(step = "Preparando…", saved = emptyList(), failed = null) }
+        exporting = viewModelScope.launch {
+            try { val saved = exporter.export(codes) { i -> cards { it.copy(step = "Exportando $i de ${codes.size}") } }; cards { it.copy(saved = saved) } }
+            catch (e: AppError) { cards { it.copy(failed = e.message) } }
+            finally { cards { it.copy(step = null) } }
+        }
+    }
+
     fun saveUser(id: String?, n: String, u: String, role: String, active: Boolean, p: String, then: () -> Unit) = run(then) { auth.saveUser(id, n, u, role, active, p) }
     fun saveOpening(d: OpeningDefaults, then: () -> Unit) = run(then) { wallet.keepOpening(auth.saveOpening(d)) }
     fun resetTotals() = run { wallet.keepTotalsReset(auth.resetTotals()) }
@@ -145,6 +170,11 @@ fun AppRoot(vm: AppViewModel = hiltViewModel()) {
 }
 
 private val TABS = setOf("home", "clients", "client/{id}", "users", "sync")
+/** Pantallas que solo existen para el gerente. */
+private val MANAGER_ONLY = setOf("new/{code}", "edit/{id}", "users", "user/{id}", "settings", "cards", "cards/new", "card/{code}")
+
+private fun share(context: Context, images: List<Uri>) = context.startActivity(Intent.createChooser(
+    Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/png").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(images)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Compartir tarjetas"))
 
 @Composable
 private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
@@ -155,28 +185,30 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
     val sync by vm.sync.state.collectAsStateWithLifecycle()
     val go: (String) -> Unit = { nav.open(it) }
     LaunchedEffect(route) { vm.clearError() }
+    // Si le cambian el rol mientras la usa, sale de lo que ya no puede ver.
+    LaunchedEffect(route, me.isMaster) { if (!me.isMaster && (route in MANAGER_ONLY || entry?.arguments?.getString("isIn") == "true")) nav.open("home") }
 
     Column(Modifier.fillMaxSize().background(C.Bg)) {
         Box(Modifier.weight(1f)) {
             NavHost(nav, "home") {
                 composable("home") {
                     val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
-                    val recent by remember { vm.wallet.recent(5) }.collectAsStateWithLifecycle(emptyList())
+                    val recent by remember(me.isMaster) { vm.wallet.recent(5, onlyOut = !me.isMaster) }.collectAsStateWithLifecycle(emptyList())
                     val today = Dates.startOfToday()
                     val totals by remember(today) { vm.wallet.totals(today) }.collectAsStateWithLifecycle(DayTotals(0, 0, 0) to null)
                     HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals.first, recent, me.isMaster, totals.second), go, vm::logout, ui.busy, ui.error, vm::resetTotals)
                 }
                 composable("clients") {
                     val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
-                    ClientsScreen(clients, go)
+                    ClientsScreen(clients, me.isMaster, go)
                 }
                 composable("client/{id}") { e ->
                     val lines by remember { vm.wallet.movements(e.id()).map(::withBalance) }.collectAsStateWithLifecycle(emptyList())
-                    WithClient(nav, vm, e.id()) { ClientScreen(it, lines, me.isMaster, nav::popBackStack, go) }
+                    WithClient(nav, vm, e.id()) { ClientScreen(it, lines.forRole(me), me.isMaster, nav::popBackStack, go) }
                 }
                 composable("history/{id}") { e ->
                     val lines by remember { vm.wallet.movements(e.id()).map(::withBalance) }.collectAsStateWithLifecycle(emptyList())
-                    WithClient(nav, vm, e.id()) { HistoryScreen(it, lines, nav::popBackStack) }
+                    WithClient(nav, vm, e.id()) { HistoryScreen(it, lines.forRole(me), !me.isMaster, nav::popBackStack) }
                 }
                 composable("amount/{id}/{isIn}") { e ->
                     val isIn = e.arguments?.getString("isIn") == "true"
@@ -189,7 +221,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                     WithClient(nav, vm, e.id()) { now ->
                         val c = held ?: now
                         if (isIn) suggested?.let { s -> DepositScreen(c, s.rate, ui.busy, ui.error, nav::popBackStack, { ex, note, pin -> held = c; vm.deposit(c, ex, note, pin, done) }) }
-                        else AmountScreen(c, ui.busy, ui.error, nav::popBackStack, { cents, note -> held = c; vm.withdraw(c, cents, note, done) })
+                        else AmountScreen(c, ui.busy, ui.error, nav::popBackStack, { cents, note, pin -> held = c; vm.withdraw(c, cents, note, pin, done) })
                     }
                 }
                 composable("receipt") {
@@ -207,7 +239,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                                     r is CardLookup.Owned && target == null -> nav.navigate("client/${r.client.id}") { popUpTo("home") }
                                     r is CardLookup.Owned && r.client.id == target -> nav.popBackStack()
                                     r is CardLookup.Owned || r is CardLookup.Retired -> nav.navigate("taken/$code?client=${target.orEmpty()}") { popUpTo("scan?client={client}") { inclusive = true } }
-                                    target == null -> nav.navigate("new/$code") { popUpTo("home") }
+                                    target == null -> nav.navigate(if (me.isMaster) "new/$code" else "free/$code") { popUpTo("home") }
                                     else -> free = code
                                 }
                             }
@@ -226,6 +258,18 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                     val pins by produceState<Set<String>?>(null) { value = vm.wallet.pins() }
                     val o = suggested; val taken = pins
                     if (o != null && taken != null) NewCardScreen(code, o, taken, ui.busy, ui.error, nav::popBackStack) { d, ex -> vm.createClient(d, ex, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
+                }
+                composable("free/{code}") { e -> FreeCardScreen(e.arguments?.getString("code").orEmpty(), nav::popBackStack) { nav.navigate("scan") { popUpTo("home") } } }
+                composable("cards") {
+                    LaunchedEffect(Unit) { vm.loadCards() }
+                    val context = LocalContext.current
+                    CardsScreen(ui.cards, ui.busy, ui.error, nav::popBackStack, { vm.loadCards() }, { go("cards/new") }, { vm.pickCards(ui.cards.picked); go("card/$it") }, vm::pickCards, vm::exportCards, vm::markCards) { share(context, ui.cards.saved) }
+                }
+                composable("cards/new") { NewCardsScreen(ui.busy, ui.error, nav::popBackStack) { n -> vm.createCards(n) { nav.popBackStack() } } }
+                composable("card/{code}") { e ->
+                    val context = LocalContext.current
+                    val card = ui.cards.list?.firstOrNull { it.code == e.arguments?.getString("code") }
+                    if (card != null) CardViewScreen(card, ui.cards, ui.busy, ui.error, { vm.pickCards(ui.cards.picked); nav.popBackStack() }, { vm.exportCards(listOf(card.code)) }, { vm.markCards(listOf(card.code), it) }) { share(context, ui.cards.saved) }
                 }
                 composable("taken/{code}?client={client}") { e ->
                     val code = e.arguments?.getString("code").orEmpty(); val target = e.arguments?.getString("client").orEmpty()
@@ -264,6 +308,9 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
         if (route in TABS) BottomBar(if (route == "client/{id}") "clients" else route.orEmpty(), me.isMaster, outbox.size, sync.online, go)
     }
 }
+
+/** El vendedor solo ve los retiros. El saldo de cada linea ya esta calculado con todo. */
+private fun List<Line>.forRole(me: UserDto) = if (me.isMaster) this else filter { !it.m.isIn }
 
 private fun androidx.navigation.NavBackStackEntry.id() = arguments?.getString("id").orEmpty()
 

@@ -1,5 +1,6 @@
 package com.rchaos.monedero.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rchaos.monedero.R
@@ -88,7 +90,7 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: B
     Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
         if (!s.online) Banner(Ic.Offline, if (s.pending == 0) "Sin conexión. Puedes seguir trabajando" else "Sin conexión: ${plural(s.pending, "cambio", "cambios")} en espera", { go("sync") })
         if (s.rejected > 0) Banner(Ic.Warn, "${plural(s.rejected, "cambio", "cambios")} por revisar", { go("sync") }, C.Out, C.OutTint)
-        if (s.negatives > 0) Banner(Ic.Warn, "${plural(s.negatives, "cliente", "clientes")} con saldo negativo", { go("clients") }, C.Out, C.OutTint)
+        if (s.isMaster && s.negatives > 0) Banner(Ic.Warn, "${plural(s.negatives, "cliente", "clientes")} con saldo negativo", { go("clients") }, C.Out, C.OutTint)
     }
     Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).border(1.dp, C.GoldLine, RoundedCornerShape(20.dp)).clickable(role = Role.Button) { go("scan") }) {
         Image(painterResource(R.drawable.tarjeta_frente), null, Modifier.fillMaxWidth().aspectRatio(1.51f).clipToBounds().scale(1.05f), contentScale = ContentScale.Crop)
@@ -97,25 +99,31 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: B
         }
     }
     TotalsPanel(s.totals, s.since, if (s.isMaster) ({ ask = true }) else null, busy)
+    if (s.isMaster) Row(
+        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface).border(1.dp, C.Line, RoundedCornerShape(20.dp))
+            .clickable(role = Role.Button) { go("cards") }.padding(18.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically
+    ) { MoveIcon(Ic.Card, C.Gold); Column(Modifier.weight(1f)) { T("Tarjetas", 16, weight = W7); T("Generar, ver y exportar", 13, C.Muted) }; Icn(Ic.Next, C.Muted, 18.dp) }
     ErrorLine(error)
-    H("Últimos movimientos", 16, Modifier.padding(top = 18.dp))
-    if (s.recent.isEmpty()) T("Todavía no hay movimientos. Lee una tarjeta para empezar.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
+    H(if (s.isMaster) "Últimos movimientos" else "Últimos retiros", 16, Modifier.padding(top = 18.dp))
+    if (s.recent.isEmpty()) T((if (s.isMaster) "Todavía no hay movimientos." else "Todavía no hay retiros.") + " Lee una tarjeta para empezar.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
     s.recent.forEach { m -> MovementLine(m.isIn, m.name, Dates.dayTime(m.at), m.cents, null, m.status) { go("client/${m.clientId}") } }
     if (ask) Confirm("¿Reiniciar los totales de hoy?", "Vuelven a cero en todos los teléfonos y cuentan desde este momento. Los saldos y el historial no cambian.\n\nNo se puede deshacer.", "Reiniciar", { ask = false; onReset() }, { ask = false })
 }
 
-/** Totales del día: los USD recibidos como cifra principal y debajo el movimiento en CUP. */
+/** Totales del día: los USD recibidos como cifra principal y debajo el movimiento en CUP. Sin [onReset], para el vendedor, solo los retiros. */
 @Composable
 private fun TotalsPanel(t: DayTotals, since: Long?, onReset: (() -> Unit)?, busy: Boolean) = Column(
     Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface).border(1.dp, C.Line, RoundedCornerShape(20.dp))
 ) {
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, top = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { H("Totales de hoy", 16); since?.let { T("Desde las ${Dates.time(it)}", 13, C.Muted) } }
+        Column(Modifier.weight(1f)) { H(if (onReset != null) "Totales de hoy" else "Retiros de hoy", 16); since?.let { T("Desde las ${Dates.time(it)}", 13, C.Muted) } }
         if (onReset != null) TextAction(Ic.Sync, "Reiniciar", "Reiniciar totales", Modifier.height(40.dp).clip(CircleShape).border(1.dp, C.Line, CircleShape), !busy, onReset)
     }
     Column(Modifier.padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 16.dp).semantics(mergeDescendants = true) {}) {
-        T("Recibido", 13, C.Muted); Big(Money.num(t.usdIn), "USD", 30, if (t.usdIn == 0L) C.Muted else C.Text)
+        if (onReset != null) { T("Recibido", 13, C.Muted); Big(Money.num(t.usdIn), "USD", 30, if (t.usdIn == 0L) C.Muted else C.Text) }
+        else { T("Retirado", 13, C.Muted); Big(Money.num(t.totalOut), "CUP", 30, if (t.totalOut == 0L) C.Muted else C.Out) }
     }
+    if (onReset == null) return@Column
     HorizontalDivider(color = C.Line)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Las dos cifras comparten tamaño: el mayor con el que la más larga cabe entera en su mitad.
@@ -175,7 +183,7 @@ fun NewCardScreen(code: String, defaults: OpeningDefaults, pins: Set<String>, bu
         Gap(26.dp); H("¿A quién se la asignas?", 20); Gap(18.dp)
         ClientFields(f, ImeAction.Next)
         Gap(28.dp); H("PIN del cliente", 20); Gap(6.dp)
-        T("Lo generó la app y puedes cambiarlo. Dáselo al cliente: sirve para comprobar que la tarjeta es suya.", 14, C.Muted); Gap(18.dp)
+        T("Lo generó la app y puedes cambiarlo. Dáselo al cliente: hace falta para asignar y retirar saldo.", 14, C.Muted); Gap(18.dp)
         PinField(f)
         Gap(28.dp); H("Saldo de apertura", 20); Gap(6.dp)
         T("Se recibe en USD y se acredita en CUP.", 14, C.Muted); Gap(18.dp)
@@ -268,28 +276,29 @@ fun ClientScreen(c: ClientRow, lines: List<Line>, isMaster: Boolean, onBack: () 
     Gap(6.dp); WalletCard(c); Gap(16.dp)
     if (!c.active) Alert("Cliente desactivado", "No se le puede asignar ni retirar saldo.")
     else {
-        if (c.balance < 0) { Alert("Saldo negativo", "Se cobró desde dos teléfonos sin conexión. Asigna saldo para cubrirlo."); Gap(12.dp) }
-        if (c.cardCode == null) { GoldButton("Asignar una tarjeta", { go("scan?client=${c.id}") }, icon = Ic.Scan); Gap(12.dp) }
+        if (c.balance < 0) { Alert("Saldo negativo", "Se cobró desde dos teléfonos sin conexión. " + if (isMaster) "Asigna saldo para cubrirlo." else "Avisa al gerente."); Gap(12.dp) }
+        if (isMaster && c.cardCode == null) { GoldButton("Asignar una tarjeta", { go("scan?client=${c.id}") }, icon = Ic.Scan); Gap(12.dp) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GoldButton("Retirar", { go("amount/${c.id}/false") }, Modifier.weight(1f), Ic.Up, enabled = c.balance > 0)
-            GhostButton("Asignar saldo", { go("amount/${c.id}/true") }, Modifier.weight(1f), Ic.Down)
+            if (isMaster) GhostButton("Asignar saldo", { go("amount/${c.id}/true") }, Modifier.weight(1f), Ic.Down)
         }
     }
     Gap(14.dp)
-    Panel(pad = 12.dp) {
-        PinRow(c.pin)
+    // El vendedor no ve el PIN: lo escribe el cliente.
+    if (isMaster || c.phone.isNotEmpty() || c.whatsapp.isNotEmpty()) Panel(pad = 12.dp) {
+        if (isMaster) PinRow(c.pin)
         if (c.phone.isNotEmpty() || c.whatsapp.isNotEmpty()) {
             if (c.phone == c.whatsapp) InfoRow("Teléfono y WhatsApp", c.phone)
             else { if (c.phone.isNotEmpty()) InfoRow("Teléfono", c.phone); if (c.whatsapp.isNotEmpty()) InfoRow("WhatsApp", c.whatsapp) }
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        H("Movimientos", 16, Modifier.weight(1f))
+        H(if (isMaster) "Movimientos" else "Retiros", 16, Modifier.weight(1f))
         if (lines.isNotEmpty()) Row(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { go("history/${c.id}") }.padding(start = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             T("Ver historial", 14, C.Gold, W6); Icn(Ic.Next, C.Gold, 16.dp)
         }
     }
-    if (lines.isEmpty()) T("Aún no tiene movimientos.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
+    if (lines.isEmpty()) T(if (isMaster) "Aún no tiene movimientos." else "Aún no tiene retiros.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
     lines.take(3).forEach { MovementLine(it.m.isIn, titleOf(it.m), it.m.withExchange(Dates.dayTime(it.m.at)), it.m.cents, it.balance, it.m.status) }
 }
 
@@ -303,24 +312,55 @@ private fun PinRow(pin: String) {
     }
 }
 
-/** Retiro, en CUP. */
+/** Retiro, en CUP, en dos pasos: quien atiende pone el importe y despues el cliente lo ve y escribe su PIN en el mismo telefono. [initialPin] abre el segundo paso. */
 @Composable
-fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Long, String) -> Unit, initial: String = "") {
+fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Long, String, String) -> Unit, initial: String = "", initialPin: String? = null) {
     var text by rememberSaveable { mutableStateOf(initial) }
     var note by rememberSaveable { mutableStateOf("") }
+    var pin by rememberSaveable { mutableStateOf(initialPin.orEmpty()) }
+    var handed by rememberSaveable { mutableStateOf(initialPin != null) }
     val cents = Money.parse(text)
     val short = cents > c.balance
-    KeypadPage("Retirar saldo", c, onBack, { text = Money.press(text, it) }, { GoldButton("Retirar" + if (cents > 0) " " + Money.show(cents) else "", { onSave(cents, note) }, enabled = cents > 0 && !short, busy = busy) }) {
-        T("Consumo a descontar", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+    val back = { if (!busy) { handed = false; pin = "" } }
+    BackHandler(handed, back)
+    if (handed) PinPage(c, cents, pin, busy, error ?: if (short) "Saldo insuficiente" else null, back, { pin = pressPin(pin, it, c) }, { onSave(cents, note, pin) }, enabled = !short && pin.isNotEmpty() && pin == c.pin)
+    else KeypadPage("Retirar saldo", c, onBack, { text = Money.press(text, it) }, { GoldButton("Siguiente", { handed = true }, enabled = cents > 0 && !short && c.pin.isNotEmpty()) }) {
+        T("Monto a retirar", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
         Big(Money.typing(text), "CUP", if (text.length > 7) 38 else 48, if (short) C.Out else if (text.isEmpty()) C.Muted else C.Text, Modifier.fillMaxWidth(), TextAlign.Center)
         Gap(8.dp)
-        if (error != null) Alert(error, "")
-        else if (short) Alert("Saldo insuficiente", "Faltan ${Money.show(cents - c.balance)} para cubrir este consumo.")
+        if (error != null) { Alert(error, ""); Gap(10.dp) }
+        if (c.pin.isEmpty()) NoPin()
+        else if (short) Alert("Saldo insuficiente", "Faltan ${Money.show(cents - c.balance)} para cubrir este retiro.")
         else {
             NoteField(note, "Nota (opcional), ej.: almuerzo") { note = it }
             BalanceAfter(c.balance - cents)
         }
     }
+}
+
+/** Lo que ve el cliente: cuanto se le va a retirar y donde escribir su PIN. No muestra su saldo. */
+@Composable
+private fun PinPage(c: ClientRow, cents: Long, pin: String, busy: Boolean, error: String?, onBack: () -> Unit, onKey: (Char) -> Unit, onSave: () -> Unit, enabled: Boolean) =
+    BoxWithConstraints(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding()) {
+        val key = ((maxHeight - 430.dp) / 4).coerceIn(46.dp, 62.dp); val wrong = isWrong(pin, c)
+        Column(Modifier.fillMaxSize().padding(24.dp, 12.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Header("Autorizar retiro", onBack); Gap(6.dp)
+                T(c.name, 16, weight = W6, align = TextAlign.Center, lines = 1); Gap(10.dp)
+                T("Se van a retirar de tu saldo", 14, C.Muted, align = TextAlign.Center)
+                Big(Money.num(cents), "CUP", if (cents >= 100_000_00L) 34 else 44, C.Gold, Modifier.fillMaxWidth(), TextAlign.Center); Gap(14.dp)
+                if (error != null) { Alert(error, ""); Gap(14.dp) }
+                // Con un aviso delante no se repite la indicacion: en telefonos pequeños taparia los puntos del PIN.
+                if (error == null || wrong) { T(if (wrong) "PIN inválido" else "Escribe tu PIN para autorizarlo", 16, if (wrong) C.Out else C.Text, W6, align = TextAlign.Center); Gap(14.dp) }
+                PinDots(pin, wrong, 18.dp, 20.dp)
+            }
+            Keypad(key, dot = false, onKey); Gap(12.dp); GoldButton("Retirar " + Money.show(cents), onSave, enabled = enabled, busy = busy)
+        }
+    }
+
+@Composable
+private fun PinDots(pin: String, wrong: Boolean, size: Dp, gap: Dp) = Row(Modifier.clearAndSetSemantics { contentDescription = "${pin.length} de 4 números" }, Arrangement.spacedBy(gap)) {
+    repeat(4) { i -> Box(Modifier.size(size).clip(CircleShape).then(if (i < pin.length) Modifier.background(if (wrong) C.Out else C.Text) else Modifier.border(1.5.dp, C.LineStrong, CircleShape))) }
 }
 
 private const val USD = 0
@@ -339,12 +379,10 @@ fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String
     var note by rememberSaveable { mutableStateOf("") }
     val ex = Exchange(Money.parse(usd), Money.parse(rate))
     val ready = ex.cents in 1..Money.MAX_CENTS
-    val wrong = pin.length == 4 && pin != c.pin
     KeypadPage("Asignar saldo", c, onBack, {
         when (box) {
             RATE -> { rate = Money.press(if (proposed && it != '<') "" else rate, it); proposed = false }
-            // Tras un PIN incorrecto, la primera cifra empieza otro.
-            PIN -> if (it == '<') pin = pin.dropLast(1) else if (it != '.' && (wrong || pin.length < 4)) pin = (if (wrong) "" else pin) + it
+            PIN -> pin = pressPin(pin, it, c)
             else -> usd = Money.press(usd, it)
         }
     }, {
@@ -359,12 +397,11 @@ fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String
             KeypadBox("Tasa de cambio", rate, "CUP", box == RATE, Modifier.weight(1f)) { box = RATE }
         }
         Gap(10.dp)
-        if (c.pin.isNotEmpty()) { PinBox(pin, box == PIN, wrong) { box = PIN }; Gap(10.dp) }
-        if (error != null) Alert(error, "")
-        else if (c.pin.isEmpty()) Alert("Este cliente no tiene PIN", "Es obligatorio para asignar saldo. La cuenta master puede ponérselo en Editar cliente.")
-        else if (wrong) Alert("PIN incorrecto", "Pídeselo otra vez al cliente.")
+        if (error != null) { Alert(error, ""); Gap(10.dp) }
+        if (c.pin.isEmpty()) NoPin()
         else if (ex.cents > Money.MAX_CENTS) Alert("El importe es demasiado grande", "")
         else {
+            PinBox(pin, box == PIN, isWrong(pin, c)) { box = PIN }; Gap(10.dp)
             NoteField(note, "Nota (opcional), ej.: pago en efectivo") { note = it }
             Row(Modifier.padding(4.dp, 10.dp, 4.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) { T("Se acredita", 15, C.Muted, modifier = Modifier.weight(1f)); T(Money.show(ex.cents), 18, C.In, W7) }
             BalanceAfter(c.balance + ex.cents)
@@ -387,16 +424,27 @@ private fun KeypadBox(label: String, text: String, unit: String, on: Boolean, mo
         .selectable(on, role = Role.RadioButton, onClick = onClick).padding(14.dp, 12.dp)
 ) { T(label, 13, if (on) C.Gold else C.Muted, W6, lines = 1); Big(Money.typing(text), unit, if (text.length > 6) 20 else 28, if (text.isEmpty()) C.Muted else C.Text) }
 
+private fun isWrong(pin: String, c: ClientRow) = pin.length == 4 && pin != c.pin
+
+/** Aplica una tecla al PIN. Tras uno incorrecto, la primera cifra empieza otro. */
+private fun pressPin(pin: String, key: Char, c: ClientRow): String = when {
+    key == '<' -> pin.dropLast(1)
+    key == '.' -> pin
+    isWrong(pin, c) -> key.toString()
+    else -> (pin + key).take(4)
+}
+
+@Composable
+private fun NoPin() = Alert("Este cliente no tiene PIN", "Es obligatorio para asignar y retirar saldo. El gerente puede ponérselo en Editar cliente.")
+
 /** PIN que dice el cliente; no se muestra. */
 @Composable
 private fun PinBox(pin: String, on: Boolean, wrong: Boolean, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(if (on) C.GoldTint else C.Surface).border(1.dp, if (wrong) C.Out else if (on) C.Gold else C.Line, RoundedCornerShape(16.dp))
         .selectable(on, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
 ) {
-    T("PIN del cliente", 14, if (on) C.Gold else C.Muted, W6, Modifier.weight(1f), lines = 1)
-    Row(Modifier.clearAndSetSemantics { contentDescription = "${pin.length} de 4 números" }, Arrangement.spacedBy(12.dp)) {
-        repeat(4) { i -> Box(Modifier.size(12.dp).clip(CircleShape).then(if (i < pin.length) Modifier.background(if (wrong) C.Out else C.Text) else Modifier.border(1.5.dp, C.LineStrong, CircleShape))) }
-    }
+    T(if (wrong) "PIN inválido" else "PIN del cliente", 14, if (wrong) C.Out else if (on) C.Gold else C.Muted, W6, Modifier.weight(1f), lines = 1)
+    PinDots(pin, wrong, 12.dp, 12.dp)
 }
 
 @Composable
@@ -405,7 +453,7 @@ private fun KeypadPage(title: String, c: ClientRow, onBack: () -> Unit, onKey: (
         val key = ((maxHeight - 430.dp) / 4).coerceIn(46.dp, 62.dp)
         Column(Modifier.fillMaxSize().padding(24.dp, 12.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Header(title, onBack); Gap(4.dp); ClientStrip(c); Gap(10.dp); content() }
-            Keypad(key, onKey); Gap(12.dp); button()
+            Keypad(key, onKey = onKey); Gap(12.dp); button()
         }
     }
 
@@ -439,7 +487,7 @@ fun ReceiptScreen(r: Receipt, sent: Boolean, onScan: () -> Unit, onClient: () ->
 }
 
 @Composable
-fun HistoryScreen(c: ClientRow, lines: List<Line>, onBack: () -> Unit) {
+fun HistoryScreen(c: ClientRow, lines: List<Line>, onlyOut: Boolean = false, onBack: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val shown = remember(lines, tab) { lines.filter { tab == 0 || it.m.isIn == (tab == 1) }.groupBy { Dates.day(it.m.at) } }
     val valid = lines.filter { it.m.status != MovementStatus.REJECTED }
@@ -447,11 +495,11 @@ fun HistoryScreen(c: ClientRow, lines: List<Line>, onBack: () -> Unit) {
         item {
             Header("Historial", onBack); Gap(4.dp); ClientStrip(c); Gap(12.dp)
             Row {
-                Column(Modifier.weight(1f)) { T("Total asignado", 14, C.Muted); T(Money.show(valid.filter { it.m.isIn }.sumOf { it.m.cents }), 19, C.In, W7) }
+                if (!onlyOut) Column(Modifier.weight(1f)) { T("Total asignado", 14, C.Muted); T(Money.show(valid.filter { it.m.isIn }.sumOf { it.m.cents }), 19, C.In, W7) }
                 Column(Modifier.weight(1f)) { T("Total retirado", 14, C.Muted); T(Money.show(valid.filter { !it.m.isIn }.sumOf { it.m.cents }), 19, C.Out, W7) }
             }
             Gap(14.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Todo", "Asignaciones", "Retiros").forEachIndexed { i, t -> Chip(t, tab == i) { tab = i } } }
+            if (!onlyOut) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Todo", "Asignaciones", "Retiros").forEachIndexed { i, t -> Chip(t, tab == i) { tab = i } } }
             if (shown.isEmpty()) T("No hay movimientos para mostrar.", 14, C.Muted, modifier = Modifier.padding(top = 20.dp))
         }
         shown.forEach { (day, list) ->

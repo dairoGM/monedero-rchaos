@@ -38,7 +38,7 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     suspend fun keepOpening(d: OpeningDefaults) = dao.putOpening(d)
     fun client(id: String) = dao.client(id)
     fun movements(id: String) = dao.movements(id)
-    fun recent(n: Int) = dao.recent(n)
+    fun recent(n: Int, onlyOut: Boolean = false) = dao.recent(n, onlyOut)
     /** Totales desde [day] o desde el ultimo reinicio, si fue despues; en ese caso trae tambien su hora. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun totals(day: Long): Flow<Pair<DayTotals, Long?>> = dao.metaFlow(SyncEngine.TOTALS_FROM).distinctUntilChanged().flatMapLatest { r ->
@@ -55,6 +55,7 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
 
     /** [opening]: primera entrega del cliente, con su % de apertura. */
     suspend fun createClient(firstName: String, lastName: String, code: String, phone: String = "", whatsapp: String = "", opening: Exchange? = null, pin: String = Check.newPin()): String = db.withTransaction {
+        requireMaster()
         val first = clean(firstName, "el nombre"); val last = clean(lastName, "los apellidos")
         val tel = phone(phone); val wa = phone(whatsapp)
         requirePin(pin); requireFree(code)
@@ -68,8 +69,8 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     }
 
     suspend fun assignCard(clientId: String, code: String) = db.withTransaction {
+        requireMaster()
         val c = dao.clientNow(clientId) ?: throw AppError.Rejected("El cliente no existe")
-        if (c.cardCode != null) requireMaster()
         requireFree(code)
         dao.retireCards(clientId, code)
         putCard(clientId, code, c.name, System.currentTimeMillis())
@@ -102,17 +103,21 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
         enqueue(Op.CLIENT_DELETE, id, id, c.name, "Cliente eliminado", mapOf("id" to id, "at" to System.currentTimeMillis()))
     }
 
-    /** Entrega en USD: se acredita en CUP con la tasa de ese momento. Exige el [pin] del cliente. */
+    /** Entrega en USD: se acredita en CUP con la tasa de ese momento. Exige el [pin] del cliente. Solo el gerente. */
     suspend fun deposit(clientId: String, ex: Exchange, note: String, pin: String): Receipt = db.withTransaction {
-        val c = dao.clientNow(clientId) ?: throw AppError.Rejected("El cliente no existe")
-        if (c.pin.isEmpty()) throw AppError.Rejected("Este cliente no tiene PIN")
-        if (pin != c.pin) throw AppError.Rejected("PIN incorrecto")
-        record(clientId, true, ex.cents, note, ex = ex)
+        requireMaster(); checkPin(clientId, pin); record(clientId, true, ex.cents, note, ex = ex)
     }
 
-    /** Retiro en CUP. [strict]: el servidor lo rechaza si ya no hay saldo; despues de enviarlo hay que llamar a [settle]. */
-    suspend fun withdraw(clientId: String, cents: Long, note: String, strict: Boolean = false): Receipt =
-        db.withTransaction { record(clientId, false, cents, note, strict = strict) }
+    /** Retiro en CUP. Exige el [pin] del cliente. [strict]: el servidor lo rechaza si ya no hay saldo; despues de enviarlo hay que llamar a [settle]. */
+    suspend fun withdraw(clientId: String, cents: Long, note: String, pin: String, strict: Boolean = false): Receipt = db.withTransaction {
+        checkPin(clientId, pin); record(clientId, false, cents, note, strict = strict)
+    }
+
+    private suspend fun checkPin(clientId: String, pin: String) {
+        val c = dao.clientNow(clientId) ?: throw AppError.Rejected("El cliente no existe")
+        if (c.pin.isEmpty()) throw AppError.Rejected("Este cliente no tiene PIN")
+        if (pin != c.pin) throw AppError.Rejected("PIN inválido")
+    }
 
     private suspend fun record(clientId: String, isIn: Boolean, cents: Long, note: String, ex: Exchange? = null, strict: Boolean = false): Receipt {
         val user = me()
@@ -165,7 +170,7 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     }
 
     private fun me() = session.user.value ?: throw AppError.Unauthorized()
-    private fun requireMaster() { if (!me().isMaster) throw AppError.Rejected("Solo la cuenta master puede hacer esto") }
+    private fun requireMaster() { if (!me().isMaster) throw AppError.Rejected("Solo el gerente puede hacer esto") }
     private fun clean(s: String, what: String) = Check.tidy(s).also { v -> Check.name(v, what)?.let { throw AppError.Rejected(it) } }
     private fun phone(s: String) = Check.phone(s)?.let { throw AppError.Rejected(it) } ?: Check.digits(s)
 
@@ -209,6 +214,11 @@ class AuthRepository(private val api: Api, private val session: SessionStore) {
     suspend fun users() = guard { api.users(token()) }
     suspend fun saveUser(id: String?, name: String, username: String, role: String, active: Boolean, password: String?) =
         guard { api.saveUser(token(), id, Check.tidy(name), username, role, active, password?.ifEmpty { null }) }.also(session::update)
+
+    // Tarjetas para imprimir: solo existen en el servidor.
+    suspend fun cards() = guard { api.cards(token()) }
+    suspend fun createCards(count: Int) = guard { api.createCards(token(), count) }
+    suspend fun markCards(codes: List<String>, printed: Boolean) = guard { api.markCards(token(), codes, printed) }
 
     suspend fun resetTotals(): Long = guard { api.resetTotals(token()) }.totalsFrom ?: 0
     suspend fun saveOpening(d: OpeningDefaults) = guard { api.saveSettings(token(), d) }.defaults()

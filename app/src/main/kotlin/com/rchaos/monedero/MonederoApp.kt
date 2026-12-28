@@ -24,6 +24,7 @@ import com.rchaos.monedero.data.SyncManager
 import com.rchaos.monedero.data.WalletDb
 import com.rchaos.monedero.data.WalletRepository
 import com.rchaos.monedero.ui.AppRoot
+import com.rchaos.monedero.ui.CardExporter
 import com.rchaos.monedero.ui.CardSounds
 import com.rchaos.monedero.ui.MonederoTheme
 import com.rchaos.monedero.ui.PoolCardSounds
@@ -72,5 +73,6 @@ object AppModule {
     @Provides @Singleton fun wallet(db: WalletDb, s: SessionStore) = WalletRepository(db, s)
     @Provides @Singleton fun auth(api: Api, s: SessionStore) = AuthRepository(api, s)
     @Provides @Singleton fun presence(api: Api, s: SessionStore) = Presence(api, s)
+    @Provides @Singleton fun exporter(@ApplicationContext c: Context) = CardExporter(c)
     @Provides @Singleton fun sounds(@ApplicationContext c: Context): CardSounds = PoolCardSounds(c)
 }

@@ -54,8 +54,8 @@ import java.text.Normalizer
 private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
 
 @Composable
-private fun TitleRow(title: String, onNew: () -> Unit) = Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-    H(title, 25, Modifier.weight(1f)); GhostButton("Nuevo", onNew, Modifier.width(118.dp), Ic.Plus, C.Gold, C.Gold, 48.dp)
+private fun TitleRow(title: String, onNew: (() -> Unit)?) = Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    H(title, 25, Modifier.weight(1f)); if (onNew != null) GhostButton("Nuevo", onNew, Modifier.width(118.dp), Ic.Plus, C.Gold, C.Gold, 48.dp)
 }
 
 @Composable
@@ -65,7 +65,7 @@ fun Confirm(title: String, text: String, yes: String, onYes: () -> Unit, onNo: (
 )
 
 @Composable
-fun ClientsScreen(clients: List<ClientRow>, go: (String) -> Unit) {
+fun ClientsScreen(clients: List<ClientRow>, isMaster: Boolean, go: (String) -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     val shown = remember(clients, q) {
         val words = fold(q).split(' ').filter { it.isNotEmpty() }
@@ -73,12 +73,12 @@ fun ClientsScreen(clients: List<ClientRow>, go: (String) -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding(), contentPadding = PaddingValues(24.dp, 12.dp, 24.dp, 52.dp)) {
         item {
-            TitleRow("Clientes") { go("scan") }; Gap(14.dp)
+            TitleRow("Clientes", if (isMaster) ({ go("scan") }) else null); Gap(14.dp)
             Field("Buscar cliente", q, { q = it }, "Nombre o código de tarjeta", showLabel = false, icon = Ic.Search, ime = ImeAction.Done)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.SpaceBetween) {
-                T(plural(clients.count { it.active }, "cliente activo", "clientes activos"), 14, C.Muted); T("Saldo total ${Money.show(clients.sumOf { it.balance })}", 14, weight = W6)
+                T(plural(clients.count { it.active }, "cliente activo", "clientes activos"), 14, C.Muted); if (isMaster) T("Saldo total ${Money.show(clients.sumOf { it.balance })}", 14, weight = W6)
             }
-            if (shown.isEmpty()) T(if (clients.isEmpty()) "Lee una tarjeta nueva para registrar al primer cliente." else "Ningún cliente coincide con la búsqueda.", 15, C.Muted, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), align = TextAlign.Center)
+            if (shown.isEmpty()) T(if (clients.isEmpty()) (if (isMaster) "Lee una tarjeta nueva para registrar al primer cliente." else "Todavía no hay clientes.") else "Ningún cliente coincide con la búsqueda.", 15, C.Muted, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), align = TextAlign.Center)
         }
         items(shown, { it.id }) { c ->
             Row(Modifier.fillMaxWidth().clickable { go("client/${c.id}") }.padding(vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -128,7 +128,7 @@ private fun seen(u: UserDto) = when {
     else -> "Última vez: " + Dates.dayTime(System.currentTimeMillis() - u.seenAgo * 1000).replaceFirstChar { it.lowercase() }
 }
 
-/** Solo para la cuenta master. */
+/** Solo para el gerente. */
 @Composable
 fun SettingsScreen(saved: OpeningDefaults, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (OpeningDefaults) -> Unit) {
     var usd by rememberSaveable { mutableStateOf(Money.typed(saved.usd)) }
@@ -155,22 +155,22 @@ data class UsersState(val list: List<UserDto>? = null, val error: String? = null
 @Composable
 fun UsersScreen(s: UsersState, onRetry: () -> Unit, onNew: () -> Unit, onEdit: (UserDto) -> Unit) = Page(inBar = true) {
     TitleRow("Usuarios", onNew); Gap(8.dp)
-    T("Personas que pueden entrar a la aplicación. Solo la cuenta master ve esta pantalla.", 14, C.Muted); Gap(10.dp)
+    T("Personas que pueden entrar a la aplicación. Solo el gerente ve esta pantalla.", 14, C.Muted); Gap(10.dp)
     s.list?.count { it.online }?.let { n -> NetStatus(n > 0, if (n == 1) "1 usuario conectado ahora" else "$n usuarios conectados ahora", C.Muted); Gap(6.dp) }
     if (s.error != null) { Gap(6.dp); Alert("No se pudo cargar la lista", s.error); Gap(12.dp); GhostButton("Intentar de nuevo", onRetry, icon = Ic.Sync) }
     else if (s.list == null) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = C.Gold) }
     s.list?.forEach { u ->
         Row(Modifier.fillMaxWidth().clickable { onEdit(u) }.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Avatar(u.name); Column(Modifier.weight(1f)) { T(u.name, 15, weight = W6, lines = 1); T(u.username, 13, C.Muted, lines = 1); if (u.active) NetStatus(u.online, seen(u), C.Muted) }
-            Column(horizontalAlignment = Alignment.End) { T(if (u.isMaster) "Master" else "Operador", 14, if (u.isMaster) C.Gold else C.Text, W6); T(if (u.active) "Activo" else "Desactivado", 13, if (u.active) C.In else C.Muted) }
+            Column(horizontalAlignment = Alignment.End) { T(u.roleName, 14, if (u.isMaster) C.Gold else C.Text, W6); T(if (u.active) "Activo" else "Desactivado", 13, if (u.active) C.In else C.Muted) }
         }
         HorizontalDivider(color = C.Line)
     }
     Gap(22.dp)
     Panel {
         T("Qué puede hacer cada rol", 15, weight = W7); Gap(10.dp)
-        T("Master", 14, C.Gold, W6); T("Todo: saldo, clientes, cambio de tarjetas, usuarios y configuración.", 14, C.Muted); Gap(10.dp)
-        T("Operador", 14, weight = W6); T("Leer tarjetas, asignar clientes, asignar y retirar saldo, ver historial.", 14, C.Muted)
+        T("Gerente", 14, C.Gold, W6); T("Todo: saldo, clientes, generar tarjetas, usuarios y configuración.", 14, C.Muted); Gap(10.dp)
+        T("Vendedor", 14, weight = W6); T("Leer tarjetas, consultar clientes y retirar saldo con el PIN del cliente.", 14, C.Muted)
     }
 }
 
@@ -204,8 +204,8 @@ fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, on
         }
         if (!isMe) {
             Gap(20.dp); T("Rol", 14, C.Muted); Gap(8.dp)
-            RoleOption("Operador", "Atiende tarjetas y saldo", role == "operator") { role = "operator" }; Gap(10.dp)
-            RoleOption("Master", "Además administra usuarios y clientes", role == "master") { role = "master" }
+            RoleOption("Vendedor", "Solo retira saldo", role == "operator") { role = "operator" }; Gap(10.dp)
+            RoleOption("Gerente", "Acceso completo", role == "master") { role = "master" }
         }
         ErrorLine(error)
         if (u != null && !isMe) {
@@ -224,7 +224,7 @@ fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onDismiss:
         s.syncing -> "Sincronizando" to "Enviando y recibiendo los últimos cambios."
         !s.online -> "Sin conexión" to "Puedes seguir trabajando. Los cambios se envían solos cuando vuelva la conexión."
         s.error != null -> "No se pudo sincronizar" to s.error
-        s.blocked -> "Falta una cuenta" to "Hay cambios de otro usuario cuya sesión ya no vale. Se envían cuando entre ese usuario o la cuenta master."
+        s.blocked -> "Falta una cuenta" to "Hay cambios de otro usuario cuya sesión ya no vale. Se envían cuando entre ese usuario o un gerente."
         waiting.isNotEmpty() -> "Cambios en espera" to "Se envían en unos segundos."
         else -> "Todo al día" to "Los datos de este teléfono y los del servidor son iguales."
     }

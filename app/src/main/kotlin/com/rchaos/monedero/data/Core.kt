@@ -97,6 +97,12 @@ object Check {
         else -> null
     } }
 
+    fun count(s: String, max: Int): String? = when {
+        s.isBlank() -> "Escribe cuántas quieres"
+        (s.toIntOrNull() ?: 0) !in 1..max -> "Debe ser un número de 1 a $max"
+        else -> null
+    }
+
     /** [taken]: los de otros clientes. */
     fun pin(s: String, taken: Collection<String> = emptyList()): String? = when {
         s.isEmpty() -> "Escribe un PIN de 4 números o genera uno"
@@ -127,7 +133,7 @@ data class Exchange(val usd: Long, val rate: Long, val fee: Long? = null) {
         .min(BigDecimal.valueOf(Money.MAX_CENTS + 1)).toLong()
 }
 
-/** Lo que aparece ya escrito al asignar una tarjeta nueva. Lo configura el master; [rate] es null hasta entonces. */
+/** Lo que aparece ya escrito al asignar una tarjeta nueva. Lo configura el gerente; [rate] es null hasta entonces. */
 data class OpeningDefaults(val usd: Long = 50_00, val fee: Long = 5_00, val rate: Long? = null)
 
 /** El dinero se maneja siempre en centavos enteros. */

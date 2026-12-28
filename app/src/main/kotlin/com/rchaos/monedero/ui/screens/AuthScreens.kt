@@ -73,7 +73,7 @@ fun LoginScreen(busy: Boolean, error: String?, onLogin: (String, String) -> Unit
 @Composable
 fun RegisterScreen(busy: Boolean, error: String?, onRegister: (String, String, String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    var user by rememberSaveable { mutableStateOf("master") }
+    var user by rememberSaveable { mutableStateOf("gerente") }
     var pass by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     var tried by rememberSaveable { mutableStateOf(false) }
@@ -83,7 +83,7 @@ fun RegisterScreen(busy: Boolean, error: String?, onRegister: (String, String, S
         GoldButton("Crear cuenta y entrar", { tried = true; if (listOf(nameError, userError, passError, againError).all { it == null }) onRegister(name, user, pass) }, busy = busy)
     }) {
         Gap(16.dp); Image(painterResource(R.drawable.logo), "RCHAO’S", Modifier.width(84.dp)); Gap(14.dp)
-        H("Crea la cuenta master", 27); Gap(10.dp)
+        H("Crea la cuenta del gerente", 27); Gap(10.dp)
         T("Solo aparece la primera vez. Esta cuenta administra a los demás usuarios.", 15, C.Muted); Gap(26.dp)
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Field("Nombre y apellidos", name, { name = it }, "Nombre del propietario", caps = KeyboardCapitalization.Words, error = nameError, showError = tried)
@@ -107,7 +107,7 @@ fun ChangePasswordScreen(busy: Boolean, error: String?, onSave: (String, String)
     }) {
         Gap(16.dp); Image(painterResource(R.drawable.logo), "RCHAO’S", Modifier.width(84.dp)); Gap(14.dp)
         H("Crea tu contraseña", 27); Gap(10.dp)
-        T("La que tienes te la dio el administrador. Cámbiala por una que solo sepas tú.", 15, C.Muted); Gap(26.dp)
+        T("La que tienes te la dio el gerente. Cámbiala por una que solo sepas tú.", 15, C.Muted); Gap(26.dp)
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Field("Contraseña actual", old, { old = it }, password = true)
             Field("Contraseña nueva", pass, { pass = it }, hint = "Mínimo 8 caracteres", password = true)

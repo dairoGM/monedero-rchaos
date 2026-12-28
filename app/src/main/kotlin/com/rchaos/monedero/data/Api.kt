@@ -24,8 +24,13 @@ data class UserDto(
     /** Solo llegan en la lista de usuarios. [seenAgo] en segundos; null si nunca se ha conectado. */
     val online: Boolean = false, @SerializedName("seen_ago") val seenAgo: Long? = null
 ) {
+    /** En la base los roles siguen siendo "master" (gerente) y "operator" (vendedor). */
     val isMaster get() = role == "master"
+    val roleName get() = if (isMaster) "Gerente" else "Vendedor"
 }
+
+/** Tarjeta generada para imprimir. [client]: a quien pertenece; [retired]: ya fue sustituida. */
+data class IssuedCard(val code: String, @SerializedName("created_at") val createdAt: Long, @SerializedName("printed_at") val printedAt: Long?, val client: String?, val retired: Boolean = false)
 
 data class StatusDto(@SerializedName("has_users") val hasUsers: Boolean)
 data class AuthDto(val token: String?, val user: UserDto?, val error: String?)
@@ -105,6 +110,10 @@ class Api(baseUrl: String, key: String) {
     suspend fun saveSettings(token: String, d: OpeningDefaults) =
         rpc("app_save_settings", SettingsDto::class.java, "p_token" to token, "p_opening_fee_bp" to d.fee, "p_opening_usd_cents" to d.usd, "p_rate_cents" to d.rate)
     suspend fun resetTotals(token: String) = rpc("app_reset_totals", SettingsDto::class.java, "p_token" to token)
+    suspend fun cards(token: String) = rpc("app_list_cards", Array<IssuedCard>::class.java, "p_token" to token).toList()
+    suspend fun createCards(token: String, count: Int) = rpc("app_create_cards", Array<String>::class.java, "p_token" to token, "p_count" to count).toList()
+    suspend fun markCards(token: String, codes: List<String>, printed: Boolean) =
+        rpc("app_mark_cards", Array<IssuedCard>::class.java, "p_token" to token, "p_codes" to codes, "p_printed" to printed).toList()
     suspend fun sync(token: String, ops: JsonArray, cursor: Long, limit: Int = 1000) =
         rpc("app_sync", SyncDto::class.java, "p_token" to token, "p_ops" to ops, "p_cursor" to cursor, "p_limit" to limit)
 }
