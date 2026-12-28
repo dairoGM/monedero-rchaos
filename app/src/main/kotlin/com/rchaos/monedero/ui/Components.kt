@@ -57,7 +57,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -73,6 +76,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.rchaos.monedero.R
 import com.rchaos.monedero.data.ClientRow
+import com.rchaos.monedero.data.Exchange
 import com.rchaos.monedero.data.Money
 import com.rchaos.monedero.data.MovementStatus
 
@@ -87,6 +91,13 @@ fun T(
 ) = Text(
     text, modifier, color = color, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align,
     style = TextStyle(fontFamily = Montserrat, fontWeight = weight, fontSize = size.sp, lineHeight = 1.32.em, letterSpacing = spacing, fontFeatureSettings = "tnum")
+)
+
+/** Importe grande con la moneda en pequeño. */
+@Composable
+fun Big(number: String, unit: String, size: Int, color: Color, modifier: Modifier = Modifier, align: TextAlign? = null) = Text(
+    buildAnnotatedString { append(number); withStyle(SpanStyle(fontSize = (size * .42f).sp, letterSpacing = 0.sp)) { append(" $unit") } }, modifier, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
+    style = TextStyle(fontFamily = Montserrat, fontWeight = W7, fontSize = size.sp, lineHeight = 1.32.em, letterSpacing = (-.5).sp, fontFeatureSettings = "tnum")
 )
 
 @Composable fun H(text: String, size: Int, modifier: Modifier = Modifier) = T(text, size, weight = W7, modifier = modifier.semantics { heading() })
@@ -151,7 +162,7 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 fun Field(
     label: String, value: String, onChange: (String) -> Unit, placeholder: String = "", hint: String? = null, password: Boolean = false,
     caps: KeyboardCapitalization = KeyboardCapitalization.None, ime: ImeAction = ImeAction.Next, onDone: () -> Unit = {}, showLabel: Boolean = true, icon: Ic? = null,
-    keyboard: KeyboardType = KeyboardType.Text, error: String? = null, showError: Boolean = false
+    keyboard: KeyboardType = KeyboardType.Text, error: String? = null, showError: Boolean = false, unit: String? = null
 ) {
     // El error aparece al salir del campo o al intentar guardar, no mientras se escribe por primera vez.
     var touched by rememberSaveable { mutableStateOf(false) }
@@ -174,6 +185,7 @@ fun Field(
                 ) {
                     if (icon != null) { Icn(icon, C.Muted, 20.dp); Spacer(Modifier.width(12.dp)) }
                     Box(Modifier.weight(1f)) { if (value.isEmpty()) T(placeholder, 16, C.Muted, lines = 1); inner() }
+                    if (unit != null) T(unit, 14, C.Muted, W6)
                     if (password) IconBtn(Ic.Eye, if (visible) "Ocultar contraseña" else "Mostrar contraseña", { visible = !visible }, tint = if (visible) C.Gold else C.Muted)
                 }
             }
@@ -282,7 +294,7 @@ fun WalletCard(c: ClientRow) = Box(
     Image(painterResource(R.drawable.logo), "RCHAO’S", Modifier.align(Alignment.TopEnd).padding(18.dp).width(66.dp))
     Column(Modifier.padding(20.dp, 22.dp)) {
         T("Saldo disponible", 14, C.Muted)
-        T(Money.show(c.balance), if (kotlin.math.abs(c.balance) >= 100_000_00L) 28 else 36, if (c.balance < 0) C.Out else C.Gold, W7, lines = 1, spacing = (-.5).sp)
+        Big(Money.num(c.balance), "CUP", if (kotlin.math.abs(c.balance) >= 100_000_00L) 27 else 34, if (c.balance < 0) C.Out else C.Gold)
     }
     Column(Modifier.align(Alignment.BottomStart).padding(20.dp, 18.dp)) { T(c.name, 17, weight = W7, lines = 1); T(c.cardCode ?: "Sin tarjeta", 14, Color(0xFFC6C8CD), spacing = 1.sp) }
 }
@@ -297,6 +309,19 @@ fun Chip(text: String, on: Boolean, onClick: () -> Unit) = Box(
 fun InfoRow(label: String, value: String, color: Color = C.Text) = Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
     T(label, 14, C.Muted); T(value, 15, color, W6, Modifier.weight(1f), TextAlign.End)
 }
+
+/** Cuenta completa de una entrega en USD. */
+@Composable
+fun ExchangePanel(ex: Exchange) = Panel(border = C.GoldLine, pad = 12.dp) {
+    InfoRow("Recibido", Money.usd(ex.usd))
+    if (ex.fee != null) InfoRow("Apertura ${Money.short(ex.fee)} %", "−" + Money.usd(ex.feeUsd))
+    InfoRow("Tasa de cambio", "1 USD = ${Money.short(ex.rate)} CUP")
+    InfoRow("Se acredita", Money.show(ex.cents), C.Gold)
+}
+
+/** Rellena la tasa con la ultima usada, siempre con un toque: nunca se aplica sola. */
+@Composable
+fun LastRate(rate: Long?, onUse: (String) -> Unit) { if (rate != null) Chip("Usar la última: ${Money.short(rate)}", false) { onUse(Money.typed(rate)) } }
 
 @Composable
 fun Keypad(keyHeight: Dp, onKey: (Char) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

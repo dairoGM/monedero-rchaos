@@ -30,6 +30,8 @@ import com.rchaos.monedero.data.AuthRepository
 import com.rchaos.monedero.data.CardLookup
 import com.rchaos.monedero.data.ClientRow
 import com.rchaos.monedero.data.DayTotals
+import com.rchaos.monedero.data.Exchange
+import com.rchaos.monedero.data.OpeningDefaults
 import com.rchaos.monedero.data.Receipt
 import com.rchaos.monedero.data.SyncManager
 import com.rchaos.monedero.data.UserDto
@@ -92,17 +94,23 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
         then(r)
     }
 
-    fun createClient(d: ClientData, code: String, then: (String) -> Unit) {
+    fun createClient(d: ClientData, opening: Exchange, code: String, then: (String) -> Unit) {
         var id = ""
-        run({ then(id) }) { id = wallet.createClient(d.first, d.last, code, d.phone, d.whatsapp); sync.changed() }
+        run({ then(id) }) { id = wallet.createClient(d.first, d.last, code, d.phone, d.whatsapp, opening); sync.changed() }
     }
     fun assignCard(id: String, code: String, then: () -> Unit) = run(then) { wallet.assignCard(id, code); sync.changed() }
     fun updateClient(id: String, d: ClientData, active: Boolean, then: () -> Unit) = run(then) { wallet.updateClient(id, d.first, d.last, active, d.phone, d.whatsapp); sync.changed() }
 
-    fun addMovement(c: ClientRow, isIn: Boolean, cents: Long, note: String, then: () -> Unit) = run(then) {
+    fun deposit(c: ClientRow, ex: Exchange, note: String, then: () -> Unit) = run(then) {
+        val r = wallet.deposit(c.id, ex, note)
+        _ui.update { it.copy(receipt = r) }
+        sync.changed()
+    }
+
+    fun withdraw(c: ClientRow, cents: Long, note: String, then: () -> Unit) = run(then) {
         // Con conexion el servidor autoriza el retiro: dos telefonos no pueden gastar el mismo saldo.
-        val strict = !isIn && sync.freshen()
-        val r = wallet.addMovement(c.id, isIn, cents, note, strict)
+        val strict = sync.freshen()
+        val r = wallet.withdraw(c.id, cents, note, strict)
         if (strict) { sync.schedule(); sync.freshen(8000); wallet.settle(r) }
         _ui.update { it.copy(receipt = r) }
         sync.changed()
@@ -114,6 +122,7 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
         _ui.update { it.copy(users = s) }
     }
     fun saveUser(id: String?, n: String, u: String, role: String, active: Boolean, p: String, then: () -> Unit) = run(then) { auth.saveUser(id, n, u, role, active, p) }
+    fun saveOpening(d: OpeningDefaults, then: () -> Unit) = run(then) { wallet.keepOpening(auth.saveOpening(d)) }
     fun dismiss(opId: String) = viewModelScope.launch { wallet.dismiss(opId) }
 }
 
@@ -151,7 +160,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                     val recent by remember { vm.wallet.recent(5) }.collectAsStateWithLifecycle(emptyList())
                     val today = Dates.startOfToday()
                     val totals by remember(today) { vm.wallet.totalsFrom(today) }.collectAsStateWithLifecycle(DayTotals(0, 0))
-                    HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals, recent), go, vm::logout)
+                    HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals, recent, me.isMaster), go, vm::logout)
                 }
                 composable("clients") {
                     val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
@@ -167,10 +176,11 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("amount/{id}/{isIn}") { e ->
                     val isIn = e.arguments?.getString("isIn") == "true"
+                    val lastRate by vm.wallet.lastRate.collectAsStateWithLifecycle(null)
+                    val done = { nav.navigate("receipt") { popUpTo("client/{id}") } }
                     WithClient(vm, e.id()) { c ->
-                        AmountScreen(c, isIn, ui.busy, ui.error, nav::popBackStack, { cents, note ->
-                            vm.addMovement(c, isIn, cents, note) { nav.navigate("receipt") { popUpTo("client/{id}") } }
-                        })
+                        if (isIn) DepositScreen(c, lastRate, ui.busy, ui.error, nav::popBackStack, { ex, note -> vm.deposit(c, ex, note, done) })
+                        else AmountScreen(c, ui.busy, ui.error, nav::popBackStack, { cents, note -> vm.withdraw(c, cents, note, done) })
                     }
                 }
                 composable("receipt") {
@@ -203,7 +213,8 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("new/{code}") { e ->
                     val code = e.arguments?.getString("code").orEmpty()
-                    NewCardScreen(code, ui.busy, ui.error, nav::popBackStack) { d -> vm.createClient(d, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
+                    val opening by vm.wallet.opening.collectAsStateWithLifecycle(null); val lastRate by vm.wallet.lastRate.collectAsStateWithLifecycle(null)
+                    opening?.let { o -> NewCardScreen(code, o, lastRate, ui.busy, ui.error, nav::popBackStack) { d, ex -> vm.createClient(d, ex, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } } }
                 }
                 composable("taken/{code}?client={client}") { e ->
                     val code = e.arguments?.getString("code").orEmpty(); val target = e.arguments?.getString("client").orEmpty()
@@ -226,6 +237,10 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 composable("user/{id}") { e ->
                     val u = ui.users.list?.firstOrNull { it.id == e.id() }
                     if (u != null || e.id() == "new") UserFormScreen(u, u?.id == me.id, ui.busy, ui.error, nav::popBackStack, ui.users.list.orEmpty().filter { it.id != u?.id }.map { it.username }) { n, un, role, on, p -> vm.saveUser(u?.id, n, un, role, on, p) { nav.popBackStack() } }
+                }
+                composable("settings") {
+                    val opening by vm.wallet.opening.collectAsStateWithLifecycle(null)
+                    opening?.let { o -> SettingsScreen(o, ui.busy, ui.error, nav::popBackStack) { d -> vm.saveOpening(d) { nav.popBackStack() } } }
                 }
                 composable("sync") {
                     val last by vm.wallet.lastSync.collectAsStateWithLifecycle(null)

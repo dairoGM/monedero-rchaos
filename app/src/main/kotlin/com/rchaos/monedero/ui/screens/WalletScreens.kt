@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +20,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -51,19 +54,22 @@ import com.rchaos.monedero.R
 import com.rchaos.monedero.data.Check
 import com.rchaos.monedero.data.ClientRow
 import com.rchaos.monedero.data.DayTotals
+import com.rchaos.monedero.data.Exchange
 import com.rchaos.monedero.data.Money
 import com.rchaos.monedero.data.MovementEntity
 import com.rchaos.monedero.data.MovementStatus
+import com.rchaos.monedero.data.OpeningDefaults
 import com.rchaos.monedero.data.RecentRow
 import com.rchaos.monedero.data.Receipt
 import com.rchaos.monedero.ui.*
 
-data class HomeState(val name: String, val online: Boolean, val pending: Int, val rejected: Int, val negatives: Int, val totals: DayTotals, val recent: List<RecentRow>)
+data class HomeState(val name: String, val online: Boolean, val pending: Int, val rejected: Int, val negatives: Int, val totals: DayTotals, val recent: List<RecentRow>, val isMaster: Boolean = false)
 
 @Composable
 fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit) = Page(inBar = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23); NetStatus(s.online) }
+        if (s.isMaster) { IconBtn(Ic.Gear, "Configuración", { go("settings") }, border = C.Line); Spacer(Modifier.width(8.dp)) }
         IconBtn(Ic.Exit, "Cerrar sesión", onLogout, border = C.Line)
     }
     Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
@@ -78,8 +84,8 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit) = Page(
         }
     }
     Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(12.dp)) {
-        Panel(Modifier.weight(1f), pad = 14.dp) { T("Asignado hoy", 14, C.Muted); T(Money.show(s.totals.totalIn), 19, C.In, W7, lines = 1) }
-        Panel(Modifier.weight(1f), pad = 14.dp) { T("Retirado hoy", 14, C.Muted); T(Money.show(s.totals.totalOut), 19, C.Out, W7, lines = 1) }
+        Panel(Modifier.weight(1f), pad = 14.dp) { T("Asignado hoy (CUP)", 13, C.Muted, lines = 1); T(Money.num(s.totals.totalIn), 19, C.In, W7, lines = 1) }
+        Panel(Modifier.weight(1f), pad = 14.dp) { T("Retirado hoy (CUP)", 13, C.Muted, lines = 1); T(Money.num(s.totals.totalOut), 19, C.Out, W7, lines = 1) }
     }
     H("Últimos movimientos", 16, Modifier.padding(top = 18.dp))
     if (s.recent.isEmpty()) T("Todavía no hay movimientos. Lee una tarjeta para empezar.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
@@ -88,12 +94,26 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit) = Page(
 
 fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 
+/** Primera entrega de una tarjeta nueva. */
+class OpeningForm(usd: String = "", rate: String = "", fee: String = "", tried: Boolean = false) {
+    var usd by mutableStateOf(usd); var rate by mutableStateOf(rate); var fee by mutableStateOf(fee); var tried by mutableStateOf(tried)
+    val usdError get() = Check.amount(usd, "Escribe el importe en USD")
+    val rateError get() = Check.amount(rate, "Escribe la tasa de cambio")
+    val feeError get() = Check.fee(fee)
+    /** null mientras falte o esté mal algun dato. */
+    val exchange get() = if (usdError != null || rateError != null || feeError != null) null else Exchange(Check.hundredths(usd)!!, Check.hundredths(rate)!!, Check.hundredths(fee)!!)
+
+    companion object {
+        val Saver = listSaver<OpeningForm, Any>({ listOf(it.usd, it.rate, it.fee, it.tried) }, { OpeningForm(it[0] as String, it[1] as String, it[2] as String, it[3] as Boolean) })
+    }
+}
+
 @Composable
-fun NewCardScreen(code: String, busy: Boolean, error: String?, onBack: () -> Unit, onAssign: (ClientData) -> Unit) {
+fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, o: OpeningForm = rememberSaveable(saver = OpeningForm.Saver) { OpeningForm(usd = Money.typed(defaults.usd), fee = Money.typed(defaults.fee)) }, onAssign: (ClientData, Exchange) -> Unit) {
     val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm() }
-    val save = { f.submit(onAssign) }
+    val save = { o.tried = true; f.submit { d -> o.exchange?.let { onAssign(d, it) } } }
     Page(bottom = {
-        T("La tarjeta queda ligada solo a este cliente y empieza con saldo $0.00.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+        T("La tarjeta queda ligada solo a este cliente.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
         GoldButton("Asignar tarjeta", save, busy = busy)
     }) {
         Header("Tarjeta nueva", onBack); Gap(8.dp)
@@ -103,7 +123,15 @@ fun NewCardScreen(code: String, busy: Boolean, error: String?, onBack: () -> Uni
             T("No pertenece a ningún cliente.", 14, C.Muted)
         }
         Gap(26.dp); H("¿A quién se la asignas?", 20); Gap(18.dp)
-        ClientFields(f)
+        ClientFields(f, ImeAction.Next)
+        Gap(28.dp); H("Saldo de apertura", 20); Gap(6.dp)
+        T("Se recibe en USD y se acredita en CUP.", 14, C.Muted); Gap(18.dp)
+        Field("Importe recibido", o.usd, { o.usd = it }, "0.00", keyboard = KeyboardType.Decimal, unit = "USD", error = o.usdError, showError = o.tried); Gap(16.dp)
+        Field("Tasa de cambio", o.rate, { o.rate = it }, "CUP por cada USD", keyboard = KeyboardType.Decimal, unit = "CUP", error = o.rateError, showError = o.tried)
+        if (o.rate.isEmpty() && lastRate != null) { Gap(8.dp); LastRate(lastRate) { o.rate = it } }
+        Gap(16.dp)
+        Field("Porcentaje de apertura", o.fee, { o.fee = it }, "0", keyboard = KeyboardType.Decimal, unit = "%", ime = ImeAction.Done, error = o.feeError, showError = o.tried)
+        o.exchange?.let { Gap(18.dp); ExchangePanel(it) }
         ErrorLine(error)
     }
 }
@@ -135,12 +163,12 @@ class ClientForm(first: String = "", last: String = "", phone: String = "", what
 }
 
 @Composable
-fun ClientFields(f: ClientForm) = Column {
+fun ClientFields(f: ClientForm, last: ImeAction = ImeAction.Done) = Column {
     Field("Nombre", f.first, { f.first = it }, caps = KeyboardCapitalization.Words, error = f.firstError, showError = f.tried); Gap(16.dp)
     Field("Apellidos", f.last, { f.last = it }, caps = KeyboardCapitalization.Words, error = f.lastError, showError = f.tried); Gap(16.dp)
-    Field("Teléfono (opcional)", f.phone, { f.phone = it }, "Ej.: +53 5 1234567", keyboard = KeyboardType.Phone, ime = if (f.same) ImeAction.Done else ImeAction.Next, error = f.phoneError, showError = f.tried); Gap(6.dp)
+    Field("Teléfono (opcional)", f.phone, { f.phone = it }, "Ej.: +53 5 1234567", keyboard = KeyboardType.Phone, ime = if (f.same) last else ImeAction.Next, error = f.phoneError, showError = f.tried); Gap(6.dp)
     CheckRow("WhatsApp es el mismo número", f.same) { f.same = it }
-    if (!f.same) { Gap(6.dp); Field("WhatsApp (opcional)", f.whatsapp, { f.whatsapp = it }, "Ej.: +53 5 1234567", keyboard = KeyboardType.Phone, ime = ImeAction.Done, error = f.whatsappError, showError = f.tried) }
+    if (!f.same) { Gap(6.dp); Field("WhatsApp (opcional)", f.whatsapp, { f.whatsapp = it }, "Ej.: +53 5 1234567", keyboard = KeyboardType.Phone, ime = last, error = f.whatsappError, showError = f.tried) }
 }
 
 @Composable
@@ -198,38 +226,88 @@ fun ClientScreen(c: ClientRow, lines: List<Line>, isMaster: Boolean, onBack: () 
         }
     }
     if (lines.isEmpty()) T("Aún no tiene movimientos.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
-    lines.take(3).forEach { MovementLine(it.m.isIn, if (it.m.isIn) "Asignación" else "Retiro", Dates.dayTime(it.m.at), it.m.cents, it.balance, it.m.status) }
+    lines.take(3).forEach { MovementLine(it.m.isIn, titleOf(it.m), it.m.withExchange(Dates.dayTime(it.m.at)), it.m.cents, it.balance, it.m.status) }
 }
 
+/** Retiro, en CUP. */
 @Composable
-fun AmountScreen(c: ClientRow, isIn: Boolean, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Long, String) -> Unit, initial: String = "") {
+fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Long, String) -> Unit, initial: String = "") {
     var text by rememberSaveable { mutableStateOf(initial) }
     var note by rememberSaveable { mutableStateOf("") }
     val cents = Money.parse(text)
-    val short = !isIn && cents > c.balance
-    BoxWithConstraints(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding()) {
-        val key = ((maxHeight - 430.dp) / 4).coerceIn(46.dp, 62.dp)
-        Column(Modifier.fillMaxSize().padding(24.dp, 12.dp)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Header(if (isIn) "Asignar saldo" else "Retirar saldo", onBack); Gap(4.dp)
-                ClientStrip(c); Gap(10.dp)
-                T(if (isIn) "Saldo a sumar" else "Consumo a descontar", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
-                T(Money.typing(text), if (text.length > 9) 38 else 48, if (short) C.Out else if (text.isEmpty()) C.Muted else C.Text, W7, Modifier.fillMaxWidth(), TextAlign.Center, 1, (-1).sp)
-                Gap(8.dp)
-                if (error != null) Alert(error, "")
-                else if (short) Alert("Saldo insuficiente", "Faltan ${Money.show(cents - c.balance)} para cubrir este consumo.")
-                else {
-                    Field("Nota", note, { note = it.take(200) }, if (isIn) "Nota (opcional), ej.: pago en efectivo" else "Nota (opcional), ej.: almuerzo", caps = KeyboardCapitalization.Sentences, ime = ImeAction.Done, showLabel = false)
-                    Row(Modifier.padding(4.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        T("Saldo después", 15, C.Muted, modifier = Modifier.weight(1f)); T(Money.show(c.balance + if (isIn) cents else -cents), 18, C.Gold, W7)
-                    }
-                }
-            }
-            Keypad(key) { text = Money.press(text, it) }; Gap(12.dp)
-            GoldButton((if (isIn) "Asignar" else "Retirar") + if (cents > 0) " " + Money.show(cents) else "", { onSave(cents, note) }, enabled = cents > 0 && !short, busy = busy)
+    val short = cents > c.balance
+    KeypadPage("Retirar saldo", c, onBack, { text = Money.press(text, it) }, { GoldButton("Retirar" + if (cents > 0) " " + Money.show(cents) else "", { onSave(cents, note) }, enabled = cents > 0 && !short, busy = busy) }) {
+        T("Consumo a descontar", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+        Big(Money.typing(text), "CUP", if (text.length > 7) 38 else 48, if (short) C.Out else if (text.isEmpty()) C.Muted else C.Text, Modifier.fillMaxWidth(), TextAlign.Center)
+        Gap(8.dp)
+        if (error != null) Alert(error, "")
+        else if (short) Alert("Saldo insuficiente", "Faltan ${Money.show(cents - c.balance)} para cubrir este consumo.")
+        else {
+            NoteField(note, "Nota (opcional), ej.: almuerzo") { note = it }
+            BalanceAfter(c.balance - cents)
         }
     }
 }
+
+/** Asignacion: entra en USD y se acredita en CUP. El teclado escribe en la casilla marcada. */
+@Composable
+fun DepositScreen(c: ClientRow, lastRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Exchange, String) -> Unit, initialUsd: String = "", initialRate: String = "") {
+    var usd by rememberSaveable { mutableStateOf(initialUsd) }
+    var rate by rememberSaveable { mutableStateOf(initialRate) }
+    var onRate by rememberSaveable { mutableStateOf(false) }
+    var note by rememberSaveable { mutableStateOf("") }
+    val ex = Exchange(Money.parse(usd), Money.parse(rate))
+    val ready = ex.cents in 1..Money.MAX_CENTS
+    KeypadPage("Asignar saldo", c, onBack, { if (onRate) rate = Money.press(rate, it) else usd = Money.press(usd, it) }, {
+        when {
+            ex.usd == 0L || ex.rate > 0 || onRate -> GoldButton("Asignar" + if (ready) " " + Money.show(ex.cents) else "", { onSave(ex, note) }, enabled = ready, busy = busy)
+            else -> GoldButton("Escribir la tasa", { onRate = true })
+        }
+    }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            KeypadBox("Importe recibido", usd, "USD", !onRate, Modifier.weight(1f)) { onRate = false }
+            KeypadBox("Tasa de cambio", rate, "CUP", onRate, Modifier.weight(1f)) { onRate = true }
+        }
+        if (rate.isEmpty() && lastRate != null) { Gap(8.dp); LastRate(lastRate) { rate = it } }
+        Gap(10.dp)
+        if (error != null) Alert(error, "")
+        else if (ex.cents > Money.MAX_CENTS) Alert("El importe es demasiado grande", "")
+        else {
+            NoteField(note, "Nota (opcional), ej.: pago en efectivo") { note = it }
+            Row(Modifier.padding(4.dp, 10.dp, 4.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) { T("Se acredita", 15, C.Muted, modifier = Modifier.weight(1f)); T(Money.show(ex.cents), 18, C.In, W7) }
+            BalanceAfter(c.balance + ex.cents)
+        }
+    }
+}
+
+@Composable
+private fun NoteField(note: String, hint: String, onChange: (String) -> Unit) =
+    Field("Nota", note, { onChange(it.take(200)) }, hint, caps = KeyboardCapitalization.Sentences, ime = ImeAction.Done, showLabel = false)
+
+@Composable
+private fun BalanceAfter(cents: Long) = Row(Modifier.padding(4.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    T("Saldo después", 15, C.Muted, modifier = Modifier.weight(1f)); T(Money.show(cents), 18, C.Gold, W7)
+}
+
+@Composable
+private fun KeypadBox(label: String, text: String, unit: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
+    modifier.clip(RoundedCornerShape(16.dp)).background(if (on) C.GoldTint else C.Surface).border(1.dp, if (on) C.Gold else C.Line, RoundedCornerShape(16.dp))
+        .selectable(on, role = Role.RadioButton, onClick = onClick).padding(14.dp, 12.dp)
+) { T(label, 13, if (on) C.Gold else C.Muted, W6, lines = 1); Big(Money.typing(text), unit, if (text.length > 6) 20 else 28, if (text.isEmpty()) C.Muted else C.Text) }
+
+@Composable
+private fun KeypadPage(title: String, c: ClientRow, onBack: () -> Unit, onKey: (Char) -> Unit, button: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    BoxWithConstraints(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding()) {
+        val key = ((maxHeight - 430.dp) / 4).coerceIn(46.dp, 62.dp)
+        Column(Modifier.fillMaxSize().padding(24.dp, 12.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Header(title, onBack); Gap(4.dp); ClientStrip(c); Gap(10.dp); content() }
+            Keypad(key, onKey); Gap(12.dp); button()
+        }
+    }
+
+/** Nombre del movimiento y, si lo hay, el cambio que se aplico. */
+fun titleOf(m: MovementEntity) = if (!m.isIn) "Retiro" else if (m.fee != null) "Apertura" else "Asignación"
+private fun MovementEntity.withExchange(sub: String) = exchange?.let { sub + "\n${Money.usd(it.usd)} a ${Money.short(it.rate)}" + if (it.fee != null) ", −${Money.short(it.fee)} %" else "" } ?: sub
 
 @Composable
 fun ReceiptScreen(r: Receipt, sent: Boolean, onScan: () -> Unit, onClient: () -> Unit) = Page(bottom = {
@@ -239,9 +317,10 @@ fun ReceiptScreen(r: Receipt, sent: Boolean, onScan: () -> Unit, onClient: () ->
     Column(Modifier.fillMaxWidth().padding(top = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(92.dp).clip(CircleShape).background(C.GoldBrush), Alignment.Center) { Icn(Ic.Check, C.OnGold, 48.dp) }
         Gap(20.dp); H(if (m.isIn) "Saldo asignado" else "Retiro registrado", 24); Gap(8.dp)
-        T(Money.signed(m.cents, m.isIn), if (m.cents >= 100_000_00L) 36 else 46, if (m.isIn) C.In else C.Out, W7, lines = 1, spacing = (-1).sp)
+        Big((if (m.isIn) "+" else "−") + Money.plain(m.cents), "CUP", if (m.cents >= 100_000_00L) 34 else 42, if (m.isIn) C.In else C.Out)
     }
     Gap(26.dp)
+    m.exchange?.let { ExchangePanel(it); Gap(12.dp) }
     Panel {
         InfoRow("Cliente", r.client.name); InfoRow("Tarjeta", m.cardCode ?: "Sin tarjeta")
         InfoRow("Saldo anterior", Money.show(r.before)); InfoRow("Saldo nuevo", Money.show(r.before + if (m.isIn) m.cents else -m.cents), C.Gold)
@@ -274,7 +353,7 @@ fun HistoryScreen(c: ClientRow, lines: List<Line>, onBack: () -> Unit) {
         shown.forEach { (day, list) ->
             item(day) { T(day, 14, C.Gold, W6, Modifier.padding(top = 16.dp)) }
             items(list, { it.m.id }) {
-                MovementLine(it.m.isIn, if (it.m.isIn) "Asignación" else "Retiro", listOf(Dates.time(it.m.at), it.m.by.substringBefore(' '), it.m.note).filter(String::isNotEmpty).joinToString(", "), it.m.cents, it.balance, it.m.status)
+                MovementLine(it.m.isIn, titleOf(it.m), it.m.withExchange(listOf(Dates.time(it.m.at), it.m.by.substringBefore(' '), it.m.note).filter(String::isNotEmpty).joinToString(", ")), it.m.cents, it.balance, it.m.status)
             }
         }
         item { Spacer(Modifier.height(16.dp)) }

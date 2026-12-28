@@ -6,7 +6,7 @@ let n = 0; const ok = (m) => console.log(`ok ${++n} ${m}`);
 const falla = (p, re) => assert.rejects(p, e => re.test(e.message) || assert.fail(e.message));
 const op = (type, data, by) => ({ id: id(), type, data, ...(by ? { by } : {}) });
 const sync = (t, ops = [], c = 0, l = 1000) => rpc('app_sync', { p_token: t, p_ops: ops, p_cursor: c, p_limit: l });
-const mov = (client_id, type, cents, x = {}) => op('movement', { id: id(), client_id, card_code: 'RC-000001-AAAA', type, cents, note: '', at: Date.now(), ...x });
+const mov = (client_id, type, cents, x = {}) => op('movement', { id: id(), client_id, card_code: 'RC-000001-AAAA', type, cents, note: '', at: Date.now(), ...(type === 'in' ? { usd_cents: cents, rate_cents: 100 } : {}), ...x });
 
 assert.equal((await rpc('app_status')).has_users, false);
 await falla(rpc('app_register_first', { p_name: 'M', p_username: 'master', p_password: 'corta' }), /8 caracteres/);
@@ -14,7 +14,7 @@ const M = await rpc('app_register_first', { p_name: 'Master', p_username: 'Maste
 await falla(rpc('app_register_first', { p_name: 'X', p_username: 'otro', p_password: 'clave-otro1' }), /ya existe/);
 ok('solo se crea un primer master');
 
-for (const t of ['app_users', 'app_sessions', 'clients', 'cards', 'movements'])
+for (const t of ['app_users', 'app_sessions', 'clients', 'cards', 'movements', 'app_settings'])
   await falla(db.transaction(async x => { await x.exec('set local role anon'); await x.query(`select * from ${t}`); }), /permission denied/);
 await falla(rpc('app_auth', { p_token: M.token }), /permission denied/);
 await falla(rpc('app_apply_op', { u: null, op: {} }), /permission denied/);
@@ -74,7 +74,7 @@ ok('teléfono y WhatsApp opcionales; la app 1.0 no los borra');
 const r1 = mov(k, 'out', 5000, { strict: true }), r2 = mov(k, 'out', 5000, { strict: true });
 const [x1, x2] = await Promise.all([sync(M.token, [r1]), sync(O.token, [r2])]);
 assert.deepEqual([x1.results[0].ok, x2.results[0].ok].sort(), [false, true]);
-assert.match((x1.results[0].ok ? x2 : x1).results[0].error, /^Saldo insuficiente\. Disponible: \$0\.00$/);
+assert.match((x1.results[0].ok ? x2 : x1).results[0].error, /^Saldo insuficiente\. Disponible: 0\.00 CUP$/);
 r = await sync(M.token, [x1.results[0].ok ? r1 : r2]); assert.equal(r.results[0].ok, true);
 assert.equal(r.movements.filter(x => x.client_id === k && x.type === 'out').length, 1);
 ok('saldo 50 y dos retiros de 50 a la vez: solo pasa uno');
@@ -84,6 +84,20 @@ do { r = await sync(O.token, [], c, 2); for (const k of ['clients', 'cards', 'mo
 const t = await sync(O.token); assert.equal(vistos.size, t.clients.length + t.cards.length + t.movements.length); assert.ok(vueltas > 3);
 r = await sync(O.token, [], c); assert.equal(r.clients.length + r.cards.length + r.movements.length, 0); assert.equal(r.cursor, c);
 ok('descarga por páginas completa y sin repetir');
+
+const cambio = (usd_cents, rate_cents, fee_bp, cents) => mov(k, 'in', cents, { usd_cents, rate_cents, fee_bp });
+r = await sync(O.token, [cambio(5000, 95000, 500, 4512500), cambio(2000, 95050, undefined, 1901000), cambio(1001, 95000, 500, 903450), cambio(1000, 95000, 0, 950000)]);
+assert.ok(r.results.every(x => x.ok), JSON.stringify(r.results)); assert.equal(r.settings.opening_fee_bp, 500);
+const ap = r.movements.find(x => x.cents === 4512500); assert.deepEqual([ap.usd_cents, ap.rate_cents, ap.fee_bp], [5000, 95000, 500]);
+assert.equal(r.movements.find(x => x.cents === 1901000).fee_bp, null);
+r = await sync(O.token, [cambio(5000, 95000, 500, 4750000), cambio(5000, 95000, 10000, 0), cambio(5000, 0, undefined, 0), mov(k, 'in', 5000, { usd_cents: undefined, rate_cents: undefined })]);
+assert.deepEqual(r.results.map(x => x.ok), [false, false, false, false]); assert.match(r.results[0].error, /no coincide/); assert.match(r.results[3].error, /Actualiza/);
+await falla(rpc('app_save_settings', { p_token: O.token, p_opening_fee_bp: 0, p_opening_usd_cents: 5000 }), /master/);
+await falla(rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 10000, p_opening_usd_cents: 5000 }), /entre 0 y/);
+await falla(rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 500, p_opening_usd_cents: 0 }), /mayor que cero/);
+assert.equal(r.settings.opening_usd_cents, 5000);
+await rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 750, p_opening_usd_cents: 2550 }); assert.deepEqual((await sync(O.token)).settings, { opening_fee_bp: 750, opening_usd_cents: 2550 });
+ok('USD a CUP con tasa y apertura; el servidor repite la cuenta; configuración solo del master');
 
 const lista = async () => Object.fromEntries((await rpc('app_list_users', { p_token: M.token })).map(x => [x.username, x]));
 assert.deepEqual([(await lista()).oper.online, (await lista()).oper.seen_ago], [false, null]);

@@ -25,7 +25,7 @@ private const val H = 3_600_000L
 private val now = System.currentTimeMillis()
 private val yan = ClientRow("1", "Yaneisy", "Morales Peña", true, now, "RC-000148-7K2M", now - 300 * H, 4500_00, "+5353676370", "+5353676370")
 private fun mv(id: String, isIn: Boolean, cents: Long, ago: Long, st: Int = 0, by: String = "Lisandra Gómez") = MovementEntity(id, "1", yan.cardCode, isIn, cents, "", now - ago * H, by, st)
-private val lines = withBalance(listOf(mv("5", false, 850_00, 0, 1), mv("4", false, 1150_00, 24, by = "Ernesto Ruiz"), mv("3", true, 5000_00, 96), mv("2", false, 500_00, 190, by = "Ernesto Ruiz"), mv("1", true, 2000_00, 312)))
+private val lines = withBalance(listOf(mv("5", false, 850_00, 0, 1), mv("4", false, 1150_00, 24, by = "Ernesto Ruiz"), mv("3", true, 5000_00, 96).copy(usd = 5_00, rate = 1000_00), mv("2", false, 500_00, 190, by = "Ernesto Ruiz"), mv("1", true, 2000_00, 312).copy(usd = 2_50, rate = 842_00, fee = 5_00)))
 private val clients = listOf(
     ClientRow("2", "Dayana", "Pérez Acosta", true, now, "RC-000117-V8HN", now, 3400_00), ClientRow("3", "Luis Alberto", "Cruz Vega", true, now, "RC-000109-B2WZ", now, 12300_00),
     ClientRow("4", "Marielis", "Suárez León", true, now, "RC-000131-M4TR", now, -780_50), ClientRow("5", "Osmany", "Rivero Díaz", true, now, null, null, 0), yan,
@@ -33,7 +33,7 @@ private val clients = listOf(
 private val users = listOf(UserDto("a", "Lisandra Gómez", "master", "master", online = true, seenAgo = 5), UserDto("b", "Ernesto Ruiz", "ernesto", "operator", seenAgo = 90_000), UserDto("d", "Yosvany Prieto", "yosvany", "operator"), UserDto("c", "Claudia Fonseca", "claudia", "operator", false))
 private fun op(i: Long, type: String, label: String, detail: String, error: String? = null) = OutboxEntity(i, "$i", type, "1", "$i", "{}", "a", now, label, detail, error)
 private val queue = listOf(op(1, Op.MOVEMENT, "Yaneisy Morales Peña", "Retiro −$850.00"), op(2, Op.CLIENT_CREATE, "Osmany Rivero Díaz", "Cliente nuevo"), op(3, Op.MOVEMENT, "Dayana Pérez Acosta", "Asignación +$3,000.00"))
-private val home = HomeState("Lisandra Gómez", false, 3, 0, 0, DayTotals(3000_00, 2070_00), listOf(RecentRow("5", "1", "Yaneisy Morales Peña", false, 850_00, now, 1), RecentRow("6", "2", "Dayana Pérez Acosta", true, 3000_00, now, 0)))
+private val home = HomeState("Lisandra Gómez", false, 3, 0, 0, DayTotals(3000_00, 2070_00), listOf(RecentRow("5", "1", "Yaneisy Morales Peña", false, 850_00, now, 1), RecentRow("6", "2", "Dayana Pérez Acosta", true, 3000_00, now, 0)), true)
 
 @Composable private fun bar(tab: String, master: Boolean = true, content: @Composable () -> Unit) = Column(Modifier.fillMaxSize().background(C.Bg)) { Box(Modifier.weight(1f)) { content() }; BottomBar(tab, master, 3, tab != "sync") {} }
 
@@ -41,19 +41,22 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "01-login" to { LoginScreen(false, null) { _, _ -> } }, "02-master" to { RegisterScreen(false, null) { _, _, _ -> } },
     "03-cambiar-clave" to { ChangePasswordScreen(false, "La contraseña actual no es correcta", { _, _ -> }, {}) },
     "04-inicio" to { bar("home") { HomeScreen(home, {}, {}) } },
-    "05-inicio-operador" to { bar("home", false) { HomeScreen(home.copy(online = true, rejected = 1, negatives = 1), {}, {}) } },
+    "05-inicio-operador" to { bar("home", false) { HomeScreen(home.copy(online = true, rejected = 1, negatives = 1, isMaster = false, totals = DayTotals(1_345_125_00, 45_125_00)), {}, {}) } },
     "06-lector" to { ScannerScreen("Leer tarjeta", {}, {}, camera = { _, _ -> }) },
-    "07-tarjeta-nueva" to { NewCardScreen("RC-000152-Q9XD", false, null, {}, {}) },
+    "07-tarjeta-nueva" to { NewCardScreen("RC-000152-Q9XD", OpeningDefaults(), 950_00, false, null, {}) { _, _ -> } },
     "08-tarjeta-ocupada" to { CardTakenScreen("RC-000131-M4TR", false, clients[2], {}, {}, {}) },
     "09-cliente" to { bar("clients") { ClientScreen(yan, lines, true, {}, {}) } },
     "10-cliente-negativo" to { bar("clients") { ClientScreen(yan.copy(balance = -40_00, cardCode = null), emptyList(), false, {}, {}) } },
-    "11-retirar" to { AmountScreen(yan, false, false, null, {}, { _, _ -> }, "1200") }, "12-insuficiente" to { AmountScreen(yan, false, false, null, {}, { _, _ -> }, "5000") },
-    "13-asignar" to { AmountScreen(yan, true, false, null, {}, { _, _ -> }, "") },
+    "11-retirar" to { AmountScreen(yan, false, null, {}, { _, _ -> }, "1200") }, "12-insuficiente" to { AmountScreen(yan, false, null, {}, { _, _ -> }, "5000") },
+    "13-asignar" to { DepositScreen(yan, 950_00, false, null, {}, { _, _ -> }, "50") },
     "14-recibo" to { ReceiptScreen(Receipt(mv("5", false, 1200_00, 0, 1), yan, 4500_00), false, {}, {}) },
     "15-historial" to { HistoryScreen(yan, lines) {} }, "16-clientes" to { bar("clients") { ClientsScreen(clients) {} } },
     "17-editar-cliente" to { EditClientScreen(yan, false, null, {}, { _, _ -> }, {}) },
     "18-usuarios" to { bar("users") { UsersScreen(UsersState(users), {}, {}, {}) } }, "19-usuario" to { UserFormScreen(null, false, false, null, {}) { _, _, _, _, _ -> } },
     "20-sincronizar" to { bar("sync") { SyncScreen(SyncState(online = false), now, queue) {} } },
+    "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _ -> }, "50", "950") },
+    "26-configuracion" to { SettingsScreen(OpeningDefaults(), false, null, {}) {} },
+    "27-recibo-asignar" to { mv("8", true, 45_125_00, 0).copy(usd = 50_00, rate = 950_00, fee = 5_00).let { ReceiptScreen(Receipt(it, yan, 0), true, {}, {}) } },
     "21-por-revisar" to { bar("sync") { SyncScreen(SyncState(), now, listOf(op(9, Op.CARD_ASSIGN, "Beto Sosa", "Tarjeta RC-000001-AAAA", "La tarjeta RC-000001-AAAA ya pertenece a Ana Ruiz"))) {} } }
 )
 

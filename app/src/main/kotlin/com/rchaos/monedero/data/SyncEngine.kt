@@ -91,8 +91,9 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
             dao.putCards(listOf(CardEntity(c.code, c.clientId, active, c.assignedAt)))
         }
         dao.putMovements(res.movements.map {
-            MovementEntity(it.id, it.clientId, it.cardCode, it.type == "in", it.cents, it.note, it.at, it.by, MovementStatus.SYNCED)
+            MovementEntity(it.id, it.clientId, it.cardCode, it.type == "in", it.cents, it.note, it.at, it.by, MovementStatus.SYNCED, it.usd, it.rate, it.fee)
         })
+        res.settings?.let { dao.putMeta(MetaEntity(OPENING_FEE, it.openingFee)); dao.putMeta(MetaEntity(OPENING_USD, it.openingUsd)) }
         dao.putMeta(MetaEntity(CURSOR, if (reload) 0 else res.cursor))
         reload
     }
@@ -100,6 +101,8 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
     companion object {
         const val CURSOR = "cursor"
         const val LAST_SYNC = "last_sync"
+        const val OPENING_FEE = "opening_fee"
+        const val OPENING_USD = "opening_usd"
     }
 }
 

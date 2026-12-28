@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import java.util.UUID
 
 private const val STRICT = "strict"
@@ -24,6 +25,11 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     val clients: Flow<List<ClientRow>> = dao.clients()
     val outbox = dao.outbox()
     val lastSync = dao.metaFlow(SyncEngine.LAST_SYNC)
+    val lastRate = dao.lastRate()
+    val opening: Flow<OpeningDefaults> = combine(dao.metaFlow(SyncEngine.OPENING_USD), dao.metaFlow(SyncEngine.OPENING_FEE)) { usd, fee ->
+        OpeningDefaults().let { OpeningDefaults(usd ?: it.usd, fee ?: it.fee) }
+    }
+    suspend fun keepOpening(d: OpeningDefaults) = db.withTransaction { dao.putMeta(MetaEntity(SyncEngine.OPENING_USD, d.usd)); dao.putMeta(MetaEntity(SyncEngine.OPENING_FEE, d.fee)) }
     fun client(id: String) = dao.client(id)
     fun movements(id: String) = dao.movements(id)
     fun recent(n: Int) = dao.recent(n)
@@ -35,7 +41,8 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
         return if (card.active) CardLookup.Owned(client) else CardLookup.Retired(client)
     }
 
-    suspend fun createClient(firstName: String, lastName: String, code: String, phone: String = "", whatsapp: String = ""): String = db.withTransaction {
+    /** [opening]: primera entrega del cliente, con su % de apertura. */
+    suspend fun createClient(firstName: String, lastName: String, code: String, phone: String = "", whatsapp: String = "", opening: Exchange? = null): String = db.withTransaction {
         val first = clean(firstName, "el nombre"); val last = clean(lastName, "los apellidos")
         val tel = phone(phone); val wa = phone(whatsapp)
         requireFree(code)
@@ -44,6 +51,7 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
         enqueue(Op.CLIENT_CREATE, id, id, "$first $last", "Cliente nuevo", 
             mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "at" to now))
         putCard(id, code, "$first $last", now)
+        if (opening != null) record(id, true, opening.cents, "", ex = opening)
         id
     }
 
@@ -69,19 +77,31 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
             mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "active" to active))
     }
 
-    /** [strict]: el servidor lo rechaza si ya no hay saldo. Despues de enviarlo hay que llamar a [settle]. */
-    suspend fun addMovement(clientId: String, isIn: Boolean, cents: Long, note: String, strict: Boolean = false): Receipt = db.withTransaction {
+    /** Entrega en USD: se acredita en CUP con la tasa de ese momento. */
+    suspend fun deposit(clientId: String, ex: Exchange, note: String): Receipt = db.withTransaction { record(clientId, true, ex.cents, note, ex = ex) }
+
+    /** Retiro en CUP. [strict]: el servidor lo rechaza si ya no hay saldo; despues de enviarlo hay que llamar a [settle]. */
+    suspend fun withdraw(clientId: String, cents: Long, note: String, strict: Boolean = false): Receipt =
+        db.withTransaction { record(clientId, false, cents, note, strict = strict) }
+
+    private suspend fun record(clientId: String, isIn: Boolean, cents: Long, note: String, ex: Exchange? = null, strict: Boolean = false): Receipt {
         val user = me()
         val c = dao.clientNow(clientId) ?: throw AppError.Rejected("El cliente no existe")
         if (!c.active) throw AppError.Rejected("El cliente está desactivado")
-        if (cents <= 0 || cents > Money.MAX_CENTS) throw AppError.Rejected("Escribe un importe mayor que cero")
+        if (cents <= 0) throw AppError.Rejected("Escribe un importe mayor que cero")
+        if (cents > Money.MAX_CENTS) throw AppError.Rejected("El importe es demasiado grande")
         if (!isIn && cents > c.balance) throw AppError.Rejected("Saldo insuficiente. Disponible: ${Money.show(c.balance)}")
         val m = MovementEntity(UUID.randomUUID().toString(), clientId, c.cardCode, isIn, cents, note.trim().take(200),
-            System.currentTimeMillis(), user.name, MovementStatus.PENDING)
+            System.currentTimeMillis(), user.name, MovementStatus.PENDING, ex?.usd, ex?.rate, ex?.fee)
         dao.putMovements(listOf(m))
-        enqueue(Op.MOVEMENT, clientId, m.id, c.name, (if (isIn) "Asignación " else "Retiro ") + Money.signed(cents, isIn),
-            mapOf("id" to m.id, "client_id" to clientId, "card_code" to c.cardCode, "type" to if (isIn) "in" else "out", "cents" to cents, "note" to m.note, "at" to m.at) + if (strict) mapOf(STRICT to true) else emptyMap())
-        Receipt(m, c, c.balance)
+        val what = if (!isIn) "Retiro" else if (ex?.fee != null) "Apertura" else "Asignación"
+        enqueue(Op.MOVEMENT, clientId, m.id, c.name, "$what ${Money.signed(cents, isIn)}", buildMap {
+            put("id", m.id); put("client_id", clientId); put("card_code", c.cardCode); put("type", if (isIn) "in" else "out")
+            put("cents", cents); put("note", m.note); put("at", m.at)
+            if (ex != null) { put("usd_cents", ex.usd); put("rate_cents", ex.rate); if (ex.fee != null) put("fee_bp", ex.fee) }
+            if (strict) put(STRICT, true)
+        })
+        return Receipt(m, c, c.balance)
     }
 
     /**
@@ -159,6 +179,8 @@ class AuthRepository(private val api: Api, private val session: SessionStore) {
     suspend fun users() = guard { api.users(token()) }
     suspend fun saveUser(id: String?, name: String, username: String, role: String, active: Boolean, password: String?) =
         guard { api.saveUser(token(), id, Check.tidy(name), username, role, active, password?.ifEmpty { null }) }.also(session::update)
+
+    suspend fun saveOpening(d: OpeningDefaults) = guard { api.saveSettings(token(), d) }.let { OpeningDefaults(it.openingUsd, it.openingFee) }
 
     fun logout() = session.signOut()
     private fun token() = session.currentAccount()?.token ?: throw AppError.Unauthorized()

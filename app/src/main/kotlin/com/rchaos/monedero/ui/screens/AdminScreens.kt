@@ -35,13 +35,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.rchaos.monedero.R
 import com.rchaos.monedero.data.Check
 import com.rchaos.monedero.data.ClientRow
+import com.rchaos.monedero.data.Exchange
 import com.rchaos.monedero.data.Money
 import com.rchaos.monedero.data.Op
+import com.rchaos.monedero.data.OpeningDefaults
 import com.rchaos.monedero.data.OutboxEntity
 import com.rchaos.monedero.data.SyncState
 import com.rchaos.monedero.data.UserDto
@@ -118,6 +121,26 @@ private fun seen(u: UserDto) = when {
     else -> "Última vez: " + Dates.dayTime(System.currentTimeMillis() - u.seenAgo * 1000).replaceFirstChar { it.lowercase() }
 }
 
+/** Solo para la cuenta master. */
+@Composable
+fun SettingsScreen(saved: OpeningDefaults, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (OpeningDefaults) -> Unit) {
+    var usd by rememberSaveable { mutableStateOf(Money.typed(saved.usd)) }
+    var fee by rememberSaveable { mutableStateOf(Money.typed(saved.fee)) }
+    val usdError = Check.amount(usd, "Escribe el importe inicial"); val feeError = Check.fee(fee)
+    val value = if (usdError == null && feeError == null) OpeningDefaults(Check.hundredths(usd)!!, Check.hundredths(fee)!!) else null
+    Page(bottom = {
+        T("Guardar la configuración necesita conexión.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+        GoldButton("Guardar cambios", { value?.let(onSave) }, enabled = value != null && value != saved, busy = busy)
+    }) {
+        Header("Configuración", onBack); Gap(10.dp); H("Apertura de tarjetas", 18); Gap(6.dp)
+        T("Valores que aparecen al asignar una tarjeta nueva, en todos los teléfonos. Se pueden cambiar en cada asignación.", 14, C.Muted); Gap(18.dp)
+        Field("Importe inicial", usd, { usd = it }, "0.00", unit = "USD", keyboard = KeyboardType.Decimal, error = usdError, showError = true); Gap(16.dp)
+        Field("Porcentaje de apertura", fee, { fee = it }, "0", unit = "%", keyboard = KeyboardType.Decimal, ime = ImeAction.Done, error = feeError, showError = true)
+        if (value != null) { Gap(20.dp); T("Ejemplo con una tasa de 950", 14, C.Muted); Gap(8.dp); ExchangePanel(Exchange(value.usd, 950_00, value.fee)) }
+        ErrorLine(error)
+    }
+}
+
 data class UsersState(val list: List<UserDto>? = null, val error: String? = null)
 
 @Composable
@@ -137,7 +160,7 @@ fun UsersScreen(s: UsersState, onRetry: () -> Unit, onNew: () -> Unit, onEdit: (
     Gap(22.dp)
     Panel {
         T("Qué puede hacer cada rol", 15, weight = W7); Gap(10.dp)
-        T("Master", 14, C.Gold, W6); T("Todo: saldo, clientes, cambio de tarjetas y usuarios.", 14, C.Muted); Gap(10.dp)
+        T("Master", 14, C.Gold, W6); T("Todo: saldo, clientes, cambio de tarjetas, usuarios y configuración.", 14, C.Muted); Gap(10.dp)
         T("Operador", 14, weight = W6); T("Leer tarjetas, asignar clientes, asignar y retirar saldo, ver historial.", 14, C.Muted)
     }
 }

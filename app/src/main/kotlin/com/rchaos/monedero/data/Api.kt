@@ -37,11 +37,14 @@ data class ClientDto(
 data class CardDto(val code: String, @SerializedName("client_id") val clientId: String, val active: Boolean, @SerializedName("assigned_at") val assignedAt: Long)
 data class MovementDto(
     val id: String, @SerializedName("client_id") val clientId: String, @SerializedName("card_code") val cardCode: String?,
-    val type: String, val cents: Long, val note: String, val at: Long, val by: String
+    val type: String, val cents: Long, val note: String, val at: Long, val by: String,
+    @SerializedName("usd_cents") val usd: Long?, @SerializedName("rate_cents") val rate: Long?, @SerializedName("fee_bp") val fee: Long?
 )
+data class SettingsDto(@SerializedName("opening_fee_bp") val openingFee: Long, @SerializedName("opening_usd_cents") val openingUsd: Long)
 data class SyncDto(
     val user: UserDto, val results: List<OpResult>, val cursor: Long, val more: Boolean,
-    val clients: List<ClientDto>, val cards: List<CardDto>, val movements: List<MovementDto>
+    val clients: List<ClientDto>, val cards: List<CardDto>, val movements: List<MovementDto>,
+    val settings: SettingsDto?
 )
 
 interface RpcService {
@@ -97,6 +100,8 @@ class Api(baseUrl: String, key: String) {
         rpc("app_save_user", UserDto::class.java, "p_token" to token, "p_id" to id, "p_name" to name, "p_username" to username,
             "p_role" to role, "p_active" to active, "p_password" to password)
     suspend fun presence(token: String, online: Boolean) { rpc("app_presence", JsonObject::class.java, "p_token" to token, "p_online" to online) }
+    suspend fun saveSettings(token: String, d: OpeningDefaults) =
+        rpc("app_save_settings", SettingsDto::class.java, "p_token" to token, "p_opening_fee_bp" to d.fee, "p_opening_usd_cents" to d.usd)
     suspend fun sync(token: String, ops: JsonArray, cursor: Long, limit: Int = 1000) =
         rpc("app_sync", SyncDto::class.java, "p_token" to token, "p_ops" to ops, "p_cursor" to cursor, "p_limit" to limit)
 }

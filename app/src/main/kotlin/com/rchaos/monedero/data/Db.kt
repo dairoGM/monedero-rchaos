@@ -11,6 +11,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "clients")
@@ -27,8 +29,12 @@ object MovementStatus { const val SYNCED = 0; const val PENDING = 1; const val R
 @Entity(tableName = "movements", indices = [Index("clientId", "at"), Index("at")])
 data class MovementEntity(
     @PrimaryKey val id: String, val clientId: String, val cardCode: String?, val isIn: Boolean, val cents: Long,
-    val note: String, val at: Long, val by: String, val status: Int
-)
+    val note: String, val at: Long, val by: String, val status: Int,
+    /** Ver [Exchange]. Nulos en los retiros y en lo anterior a la version 1.3. */
+    val usd: Long? = null, val rate: Long? = null, val fee: Long? = null
+) {
+    val exchange get() = if (usd != null && rate != null) Exchange(usd, rate, fee) else null
+}
 
 /** Cola de cambios hechos en este telefono que el servidor aun no ha confirmado. */
 @Entity(tableName = "outbox", indices = [Index("opId", unique = true)])
@@ -78,6 +84,9 @@ interface WalletDao {
     @Query("UPDATE movements SET status = :status WHERE id = :id") suspend fun setMovementStatus(id: String, status: Int)
     @Query("DELETE FROM movements WHERE id = :id") suspend fun dropMovement(id: String)
 
+    /** Ultima tasa usada en cualquier telefono. */
+    @Query("SELECT rate FROM movements WHERE rate IS NOT NULL AND status < 2 ORDER BY at DESC, id DESC LIMIT 1") fun lastRate(): Flow<Long?>
+
     @Insert suspend fun enqueue(x: OutboxEntity)
     @Query("SELECT * FROM outbox ORDER BY seq") fun outbox(): Flow<List<OutboxEntity>>
     @Query("SELECT * FROM outbox WHERE error IS NULL ORDER BY seq") suspend fun pending(): List<OutboxEntity>
@@ -92,8 +101,13 @@ interface WalletDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeta(x: MetaEntity)
 }
 
-@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)])
+/** Lo que descargo una version anterior no trae los datos nuevos: se vuelve a pedir todo. */
+class Redownload : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL("DELETE FROM meta WHERE `key` = '${SyncEngine.CURSOR}'")
+}
+
+@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = Redownload::class)])
 abstract class WalletDb : RoomDatabase() {
     abstract fun dao(): WalletDao
 }

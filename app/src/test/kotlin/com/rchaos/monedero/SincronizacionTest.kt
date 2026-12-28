@@ -25,6 +25,10 @@ import org.robolectric.annotation.Config as RC
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** Atajo de las pruebas: asigna a tasa 1, o retira. */
+private suspend fun WalletRepository.addMovement(id: String, isIn: Boolean, cents: Long, note: String, strict: Boolean = false) =
+    if (isIn) deposit(id, Exchange(cents, 1_00), note) else withdraw(id, cents, note, strict)
+
 /** Dos telefonos contra el esquema real (supabase/test/servidor.mjs). Necesita MONEDERO_URL. */
 @RunWith(RobolectricTestRunner::class)
 @RC(application = Application::class)
@@ -166,7 +170,7 @@ class SincronizacionTest {
         listOf(a, b).map { p -> async(Dispatchers.IO) { p.engine.sync() } }.awaitAll()
         val errors = listOf(a to ra, b to rb).map { (p, r) -> try { p.wallet.settle(r); null } catch (e: AppError.Rejected) { e.message } }
         assertEquals(1, errors.count { it == null })
-        assertEquals("No se cobró: otro teléfono acaba de usar ese saldo. Disponible: $0.00", errors.single { it != null })
+        assertEquals("No se cobró: otro teléfono acaba de usar ese saldo. Disponible: 0.00 CUP", errors.single { it != null })
         for (p in listOf(a, b)) { p.engine.sync(); assertEquals(0L, p.balance(id)); assertEquals(2, p.wallet.movements(id).first().size); assertTrue(p.outbox().isEmpty()) }
     }
 
@@ -178,6 +182,32 @@ class SincronizacionTest {
         b.wallet.addMovement(id, false, 50_00, ""); b.engine.sync()
         a.engine.sync(); b.engine.sync()
         assertTrue(a.outbox().isEmpty()); assertEquals(-50_00, a.balance(id)); assertEquals(-50_00, b.balance(id))
+    }
+
+    @Test fun aperturaYAsignacionEnUsd() = runBlocking {
+        val (a, b) = pair()
+        assertEquals(OpeningDefaults(50_00, 5_00), b.wallet.opening.first()); assertNull(b.wallet.lastRate.first())
+        val id = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA", opening = Exchange(50_00, 950_00, 5_00))
+        assertEquals(45_125_00L, b.balance(id))
+        b.engine.sync(); a.engine.sync()
+        assertEquals(45_125_00L, a.balance(id)); assertEquals(Exchange(50_00, 950_00, 5_00), a.wallet.movements(id).first().single().exchange); assertEquals(950_00L, a.wallet.lastRate.first())
+        a.wallet.deposit(id, Exchange(20_00, 960_50), ""); a.wallet.withdraw(id, 1_000_00, "")
+        a.engine.sync(); b.engine.sync()
+        assertTrue(a.outbox().isEmpty()); assertEquals(45_125_00L + 19_210_00 - 1_000_00, b.balance(id))
+        assertNull(b.wallet.movements(id).first().first { !it.isIn }.exchange); assertEquals(960_50L, b.wallet.lastRate.first())
+        rejects("master") { b.auth.saveOpening(OpeningDefaults()) }
+        val d = OpeningDefaults(25_50, 7_50); assertEquals(d, a.auth.saveOpening(d)); b.engine.sync(); assertEquals(d, b.wallet.opening.first())
+        rejects("mayor que cero") { b.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", opening = Exchange(0, 950_00, 5_00)) }
+        assertEquals(1, b.wallet.clients.first().size)
+    }
+
+    @Test fun cambioDeUsdACup() {
+        assertEquals(45_125_00L, Exchange(50_00, 950_00, 5_00).cents); assertEquals(47_500_00L, Exchange(50_00, 950_00).cents); assertEquals(47_500_00L, Exchange(50_00, 950_00, 0).cents)
+        Exchange(10_01, 950_00, 5_00).let { assertEquals(50L, it.feeUsd); assertEquals(9_034_50L, it.cents) }
+        assertTrue(Exchange(99_999_999_99, 99_999_999_99).cents > Money.MAX_CENTS)
+        assertEquals("950", Money.short(950_00)); assertEquals("1,050.5", Money.short(1050_50)); assertEquals("7.5", Money.short(7_50))
+        assertEquals(950_50L, Check.hundredths("950,5")); for (x in listOf("", "9.505", "1,200.50", "-5", "abc", ".5")) assertNull(x, Check.hundredths(x))
+        assertNull(Check.fee("0")); assertNull(Check.fee("7.5")); assertNotNull(Check.fee("100")); assertNotNull(Check.fee("")); assertNotNull(Check.amount("0", "x")); assertEquals("x", Check.amount(" ", "x"))
     }
 
     @Test fun usuariosConectados() = runBlocking {
@@ -218,11 +248,12 @@ class SincronizacionTest {
                 e["indices"]?.asJsonArray?.forEach { d.execSQL(it.asJsonObject["createSql"].asString.replace("\${TABLE_NAME}", t)) }
             }
             schema["setupQueries"].asJsonArray.forEach { d.execSQL(it.asString) }
-            d.execSQL("INSERT INTO clients VALUES ('1', 'Ana', 'Ruiz', 1, 5)"); d.execSQL("INSERT INTO movements VALUES ('m', '1', NULL, 1, 7500, '', 5, 'Ana', 1)")
+            d.execSQL("INSERT INTO clients VALUES ('1', 'Ana', 'Ruiz', 1, 5)"); d.execSQL("INSERT INTO movements VALUES ('m', '1', NULL, 1, 7500, '', 5, 'Ana', 1)"); d.execSQL("INSERT INTO meta VALUES ('cursor', 99)")
             d.version = 1
         }
         val db = Room.databaseBuilder(ctx, WalletDb::class.java, "vieja.db").build()
         db.dao().clientNow("1")!!.let { assertEquals("Ana Ruiz", it.name); assertEquals(75_00, it.balance); assertEquals("", it.phone) }
+        assertNull(db.dao().movements("1").first().single().exchange); assertNull(db.dao().meta(SyncEngine.CURSOR))
         db.close()
     }
 
@@ -245,8 +276,8 @@ class SincronizacionTest {
 
     @Test fun importesYCodigos() {
         var t = ""; "1200.505".forEach { t = Money.press(t, it) }
-        assertEquals("1200.50", t); assertEquals(1200_50, Money.parse(t)); assertEquals("$1,200.50", Money.typing(t))
-        assertEquals(0, Money.parse("")); assertEquals(1200_00, Money.parse("1200.")); assertEquals("−$40.00", Money.show(-40_00))
+        assertEquals("1200.50", t); assertEquals(1200_50, Money.parse(t)); assertEquals("1,200.50", Money.typing(t))
+        assertEquals(0, Money.parse("")); assertEquals(1200_00, Money.parse("1200.")); assertEquals("−40.00 CUP", Money.show(-40_00))
         assertEquals("5", Money.press("0", '5')); assertEquals("0.", Money.press("", '.'))
         assertEquals("RC-000148-7K2M", CardCode.parse(" rc-000148-7k2m\n")); assertNull(CardCode.parse("7501031311309")); assertNull(CardCode.parse("https://x.com/RC-000148-7K2M"))
         assertEquals("RC-000148-7K2M", CardCode.parseTyped("rc 000148 7k2m")); assertNull(CardCode.parseTyped("RC-14"))

@@ -2,6 +2,7 @@ package com.rchaos.monedero.data
 
 import com.rchaos.monedero.BuildConfig
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -76,17 +77,57 @@ object Check {
         else -> null
     } }
 
+    /** Texto con hasta 2 decimales a centesimas; null si no es un numero valido. */
+    fun hundredths(s: String): Long? = s.trim().replace(',', '.').takeIf { Regex("\\d{1,8}(\\.\\d{1,2})?").matches(it) }?.toBigDecimal()?.movePointRight(2)?.toLong()
+
+    /** [blank]: mensaje si esta vacio. */
+    fun amount(s: String, blank: String): String? = when {
+        s.isBlank() -> blank
+        hundredths(s) == null -> "Usa solo números, con 2 decimales como máximo"
+        hundredths(s) == 0L -> "Debe ser mayor que cero"
+        else -> null
+    }
+
+    fun fee(s: String): String? { val v = hundredths(s); return when {
+        s.isBlank() -> "Escribe el porcentaje. Pon 0 si no se cobra"
+        v == null -> "Usa solo números, con 2 decimales como máximo"
+        v >= 100_00 -> "Debe ser menor que 100"
+        else -> null
+    } }
+
     /** Quita espacios, guiones y parentesis. */
     fun digits(s: String) = s.filterNot { it.isWhitespace() || it in "-().\u00A0" }
 }
+
+/**
+ * Entrega en USD que se acredita en CUP. Todo en centesimas: [usd] centavos, [rate] CUP por
+ * USD y [fee] % de apertura, que solo existe al abrir una tarjeta. El servidor repite la cuenta.
+ */
+data class Exchange(val usd: Long, val rate: Long, val fee: Long? = null) {
+    /** Se redondea al centavo de USD antes de multiplicar, para poder comprobarlo a mano. */
+    val feeUsd: Long get() = BigDecimal.valueOf(usd).multiply(BigDecimal.valueOf(fee ?: 0)).movePointLeft(4).setScale(0, RoundingMode.HALF_UP).toLong()
+    val cents: Long get() = BigDecimal.valueOf(usd - feeUsd).multiply(BigDecimal.valueOf(rate)).movePointLeft(2).setScale(0, RoundingMode.HALF_UP)
+        .min(BigDecimal.valueOf(Money.MAX_CENTS + 1)).toLong()
+}
+
+/** Lo que aparece ya escrito al asignar una tarjeta nueva. Lo configura el master. */
+data class OpeningDefaults(val usd: Long = 50_00, val fee: Long = 5_00)
 
 /** El dinero se maneja siempre en centavos enteros. */
 object Money {
     const val MAX_CENTS = 99_999_999_99L
     private fun format() = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US))
     fun plain(cents: Long): String = format().format(BigDecimal.valueOf(abs(cents), 2))
-    fun show(cents: Long): String = (if (cents < 0) "−$" else "$") + plain(cents)
-    fun signed(cents: Long, isIn: Boolean): String = (if (isIn) "+$" else "−$") + plain(cents)
+    /** Saldos y retiros: siempre en CUP. */
+    fun num(cents: Long): String = (if (cents < 0) "−" else "") + plain(cents)
+    fun show(cents: Long): String = num(cents) + " CUP"
+    fun signed(cents: Long, isIn: Boolean): String = (if (isIn) "+" else "−") + plain(cents) + " CUP"
+    fun usd(cents: Long): String = num(cents) + " USD"
+    /** Tasa o porcentaje sin decimales de mas: 950, 950.50, 5, 7.5. */
+    fun short(hundredths: Long): String = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)).format(BigDecimal.valueOf(hundredths, 2))
+
+    /** Como [short], pero sin separador de miles: para ponerlo en un campo. */
+    fun typed(hundredths: Long): String = short(hundredths).replace(",", "")
 
     /** Texto del teclado ("1200.5") a centavos. */
     fun parse(input: String): Long =
@@ -103,9 +144,9 @@ object Money {
     }
 
     fun typing(input: String): String {
-        if (input.isEmpty()) return "$0"
+        if (input.isEmpty()) return "0"
         val int = DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US)).format(input.substringBefore('.').toLong())
-        return "$" + int + if ('.' in input) "." + input.substringAfter('.') else ""
+        return int + if ('.' in input) "." + input.substringAfter('.') else ""
     }
 }
 

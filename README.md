@@ -6,7 +6,9 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 
 - **Leer tarjetas:** QR o código de barras con la cámara, con linterna, o el código escrito a mano. Funciona sin conexión. Suena distinto si la tarjeta ya tiene cliente, si está libre o si el código no es de RCHAO'S.
 - **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos, y teléfono y WhatsApp opcionales. Una tarjeta no puede pertenecer a dos clientes.
-- **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo y permite asignar o retirar dinero, con recibo.
+- **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo en CUP y permite asignar o retirar dinero, con recibo.
+- **USD a CUP:** las entregas se reciben en USD y se acreditan en CUP con la tasa de cambio de ese momento. Al abrir una tarjeta se descuenta además un porcentaje de apertura.
+- **Configuración:** el master define el importe inicial y el porcentaje de apertura que aparecen por defecto.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición y cambio de tarjeta por pérdida o daño.
 - **Usuarios:** una cuenta master y operadores. El master crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
@@ -31,7 +33,7 @@ Android 8 (API 26) o superior, en `arm64-v8a` y `armeabi-v7a`.
 
 - Cada movimiento lleva un identificador único creado en el teléfono. Si se corta la conexión y se reenvía, el servidor no lo aplica dos veces.
 - El servidor vuelve a comprobar los permisos, la tarjeta y el importe de cada operación.
-- El dinero se guarda en centavos, como número entero, para que no haya errores de redondeo.
+- El dinero se guarda en centavos, como número entero, para que no haya errores de redondeo. El servidor repite la conversión de USD a CUP y rechaza lo que no coincida.
 
 ### Estructura
 
@@ -55,6 +57,9 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 
 ## Reglas
 
+- Saldo de una tarjeta nueva: (importe en USD − % de apertura) × tasa. Ejemplo: 50 USD, 5 % y tasa 950 dan 47.50 × 950 = 45,125.00 CUP.
+- Las asignaciones posteriores no llevan porcentaje: importe en USD × tasa.
+- Los retiros y los saldos van siempre en CUP.
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
 - Operadores y master asignan y retiran saldo y registran clientes. Solo el master edita clientes, cambia tarjetas y gestiona usuarios.
