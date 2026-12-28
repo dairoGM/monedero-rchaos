@@ -102,8 +102,13 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
         enqueue(Op.CLIENT_DELETE, id, id, c.name, "Cliente eliminado", mapOf("id" to id, "at" to System.currentTimeMillis()))
     }
 
-    /** Entrega en USD: se acredita en CUP con la tasa de ese momento. */
-    suspend fun deposit(clientId: String, ex: Exchange, note: String): Receipt = db.withTransaction { record(clientId, true, ex.cents, note, ex = ex) }
+    /** Entrega en USD: se acredita en CUP con la tasa de ese momento. Exige el [pin] del cliente. */
+    suspend fun deposit(clientId: String, ex: Exchange, note: String, pin: String): Receipt = db.withTransaction {
+        val c = dao.clientNow(clientId) ?: throw AppError.Rejected("El cliente no existe")
+        if (c.pin.isEmpty()) throw AppError.Rejected("Este cliente no tiene PIN")
+        if (pin != c.pin) throw AppError.Rejected("PIN incorrecto")
+        record(clientId, true, ex.cents, note, ex = ex)
+    }
 
     /** Retiro en CUP. [strict]: el servidor lo rechaza si ya no hay saldo; despues de enviarlo hay que llamar a [settle]. */
     suspend fun withdraw(clientId: String, cents: Long, note: String, strict: Boolean = false): Receipt =

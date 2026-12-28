@@ -104,8 +104,8 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
 
     fun deleteClient(id: String) = run { wallet.deleteClient(id); sync.changed() }
 
-    fun deposit(c: ClientRow, ex: Exchange, note: String, then: () -> Unit) = run(then) {
-        val r = wallet.deposit(c.id, ex, note)
+    fun deposit(c: ClientRow, ex: Exchange, note: String, pin: String, then: () -> Unit) = run(then) {
+        val r = wallet.deposit(c.id, ex, note, pin)
         _ui.update { it.copy(receipt = r) }
         sync.changed()
     }
@@ -182,9 +182,14 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                     val isIn = e.arguments?.getString("isIn") == "true"
                     val suggested by vm.wallet.suggested.collectAsStateWithLifecycle(null)
                     val done = { nav.navigate("receipt") { popUpTo("client/{id}") } }
-                    WithClient(nav, vm, e.id()) { c ->
-                        if (isIn) suggested?.let { s -> DepositScreen(c, s.rate, ui.busy, ui.error, nav::popBackStack, { ex, note -> vm.deposit(c, ex, note, done) }) }
-                        else AmountScreen(c, ui.busy, ui.error, nav::popBackStack, { cents, note -> vm.withdraw(c, cents, note, done) })
+                    // El movimiento cambia el saldo en cuanto se guarda, antes de que responda el servidor:
+                    // desde que se confirma, la pantalla sigue con el saldo de antes, salvo que falle.
+                    var held by remember { mutableStateOf<ClientRow?>(null) }
+                    LaunchedEffect(ui.busy, ui.error) { if (!ui.busy && ui.error != null) held = null }
+                    WithClient(nav, vm, e.id()) { now ->
+                        val c = held ?: now
+                        if (isIn) suggested?.let { s -> DepositScreen(c, s.rate, ui.busy, ui.error, nav::popBackStack, { ex, note, pin -> held = c; vm.deposit(c, ex, note, pin, done) }) }
+                        else AmountScreen(c, ui.busy, ui.error, nav::popBackStack, { cents, note -> held = c; vm.withdraw(c, cents, note, done) })
                     }
                 }
                 composable("receipt") {

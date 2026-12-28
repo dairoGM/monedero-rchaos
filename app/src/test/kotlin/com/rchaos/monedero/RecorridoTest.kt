@@ -36,6 +36,8 @@ class RecorridoTest {
 
     private fun wait(m: SemanticsMatcher) = rule.waitUntil(20_000) { rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
     private fun see(text: String) = wait(hasText(text, substring = true))
+    /** Espera [text] y comprueba en cada paso que [never] no llega a verse. */
+    private fun seeWithout(text: String, never: String) = rule.waitUntil(20_000) { rule.onAllNodes(hasText(never, substring = true)).assertCountEquals(0); rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     private fun gone(text: String) = rule.waitUntil(20_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty() }
     private fun tap(text: String) { val m = hasText(text) and hasClickAction() and isEnabled(); wait(m); rule.onAllNodes(m).onLast().performScrollToIfPossible().performClick() }
     private fun icon(d: String) { val m = hasContentDescription(d); wait(m); rule.onAllNodes(m, useUnmergedTree = true).onFirst().performScrollToIfPossible().performClick() }
@@ -70,7 +72,8 @@ class RecorridoTest {
         wait(hasContentDescription("PIN") and SemanticsMatcher("PIN de 4 números") { n -> n.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty().matches(Regex("[0-9]{4}")) }); type("PIN", "48"); see("Debe tener 4 números"); shot("30-pin"); type("PIN", "4827")
         type("Tasa de cambio", "950"); see("45,125.00 CUP"); see("−2.50 USD"); shot("28-apertura"); tap("Asignar tarjeta")
         see("Teléfono y WhatsApp"); see("+5353676370"); see("••••"); icon("Mostrar PIN"); see("4827"); shot("31-ficha-pin"); icon("Ocultar PIN"); see("••••"); see("Apertura"); see("50.00 USD a 950, −5 %"); see("45,125.00")
-        tap("Asignar saldo"); see("950 CUP"); keys("20"); see("Asignar 19,000.00 CUP"); tap("Tasa de cambio"); keys("960"); see("Asignar 19,200.00 CUP"); icon("Borrar"); icon("Borrar"); keys("50"); tap("Asignar 19,000.00 CUP")
+        tap("Asignar saldo"); see("950 CUP"); keys("20"); see("19,000.00 CUP"); tap("Tasa de cambio"); keys("960"); see("19,200.00 CUP"); icon("Borrar"); icon("Borrar"); keys("50"); see("19,000.00 CUP")
+        tap("Escribir el PIN"); keys("1111"); see("PIN incorrecto"); rule.onNode(hasText("Asignar 19,000.00 CUP")).assertIsNotEnabled(); keys("4827"); gone("PIN incorrecto"); tap("Asignar 19,000.00 CUP")
         see("Saldo asignado"); see("1 USD = 950 CUP"); tap("Volver al cliente"); see("64,125.00")
         tap("Retirar"); keys("70000"); see("Saldo insuficiente"); repeat(5) { icon("Borrar") }; keys("300.50"); tap("Retirar 300.50 CUP")
         see("Retiro registrado"); see("63,824.50"); see("Sincronizado"); tap("Volver al cliente"); see("63,824.50")
@@ -81,7 +84,10 @@ class RecorridoTest {
         icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); heard(CardSound.Assigned)
         tap("Clientes"); see("1 cliente activo"); tap("Nuevo"); icon("Volver")
         icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); type("Nombre", "Osmany"); type("Apellidos", "Rivero"); type("PIN", "9135"); see("ya lo tiene otro cliente"); shot("32-pin-repetido"); icon("Generar otro PIN"); gone("ya lo tiene otro cliente"); wait(hasContentDescription("Tasa de cambio") and hasText("950")); tap("Asignar tarjeta")
-        see("Osmany Rivero"); icon("Editar cliente"); tap("Eliminar cliente"); see("45,125.00 CUP de saldo, que se pierden"); see("RC-000400-ABCD queda libre"); tap("Eliminar")
+        see("Osmany Rivero")
+        // Mas de la mitad del saldo: mientras se confirma, el retiro ya esta descontado en el telefono.
+        tap("Retirar"); keys("40000"); tap("Retirar 40,000.00 CUP"); seeWithout("Retiro registrado", "Saldo insuficiente"); tap("Volver al cliente"); see("5,125.00")
+        icon("Editar cliente"); tap("Eliminar cliente"); see("5,125.00 CUP de saldo, que se pierden"); see("RC-000400-ABCD queda libre"); tap("Eliminar")
         see("1 cliente activo"); icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); icon("Volver")
         tap("Usuarios"); see("Lisandra Gómez"); see("0 usuarios conectados ahora"); see("Aún no se ha conectado"); tap("Nuevo")
         type("Nombre y apellidos", "Ernesto"); type("Usuario", "master"); type("Contraseña inicial", "corta"); tap("Crear usuario")
@@ -89,7 +95,7 @@ class RecorridoTest {
         type("Nombre y apellidos", "Ernesto Ruiz"); type("Usuario", "ernesto"); type("Contraseña inicial", "clave-ernesto"); tap("Crear usuario"); see("Ernesto Ruiz")
         tap("En línea"); see("Todo al día"); see("La sincronización es automática"); tap("Inicio"); icon("Configuración")
         type("Porcentaje de apertura", "120"); see("menor que 100"); type("Porcentaje de apertura", "7.5"); type("Importe inicial", "20"); shot("29-configuracion-sin-tasa"); type("Tasa de cambio", "960"); see("17,760.00 CUP"); tap("Guardar cambios")
-        see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000200-ABCD"); tap("Asignar saldo"); see("960 CUP"); keys("10"); see("Asignar 9,600.00 CUP"); shot("33-asignar-tasa-propuesta"); icon("Volver"); see("Saldo disponible"); heard.clear(); tap("Inicio")
+        see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000200-ABCD"); tap("Asignar saldo"); see("960 CUP"); keys("10"); see("9,600.00 CUP"); see("Escribir el PIN"); shot("33-asignar-tasa-propuesta"); icon("Volver"); see("Saldo disponible"); heard.clear(); tap("Inicio")
         see("120.00"); see("109,250.00"); see("300.50"); icon("Reiniciar totales"); see("Los saldos y el historial no cambian"); rule.onNode(isDialog()).captureRoboImage(System.getProperty("monedero.shots") + "/34-reiniciar.png"); tap("Reiniciar"); see("Desde las"); gone("109,250.00"); shot("35-totales-reiniciados"); see("Últimos movimientos")
         icon("Leer tarjeta"); code("RC-000300-ABCD"); see("Tarjeta libre"); wait(hasContentDescription("Porcentaje de apertura") and hasText("7.5")); wait(hasContentDescription("Importe recibido") and hasText("20")); wait(hasContentDescription("Tasa de cambio") and hasText("960")); see("17,760.00 CUP")
         type("Tasa de cambio", "970"); see("17,945.00 CUP"); icon("Volver"); icon("Cerrar sesión")

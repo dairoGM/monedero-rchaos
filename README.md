@@ -62,7 +62,7 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Los retiros y los saldos van siempre en CUP.
 - Los totales de hoy empiezan de cero a medianoche. El master puede reiniciarlos antes en todos los teléfonos; no borra movimientos ni cambia saldos. «Recibido en USD» es lo entregado por los clientes, antes de descontar la apertura.
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
-- El PIN identifica al cliente: se ve en su ficha y quien atiende lo compara a mano. Los retiros no lo piden. Después de asignar la tarjeta, solo el master lo cambia.
+- El PIN identifica al cliente: se ve en su ficha y quien atiende puede compararlo. Para asignar saldo hay que escribirlo en la app; sin PIN no se puede asignar, y el master se lo pone a quien no tenga. Los retiros no lo piden. Después de asignar la tarjeta, solo el master lo cambia.
 - Al eliminar un cliente, sus tarjetas quedan libres para otro. El saldo se pierde. Sus movimientos se conservan en el servidor, pero no se ven en la app.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
 - Operadores y master asignan y retiran saldo y registran clientes. Solo el master edita clientes, cambia tarjetas y gestiona usuarios.

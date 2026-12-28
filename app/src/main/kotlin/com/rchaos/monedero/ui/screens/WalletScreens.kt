@@ -50,6 +50,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -321,29 +323,46 @@ fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit
     }
 }
 
-/** Asignacion: entra en USD y se acredita en CUP con [defaultRate], que se puede cambiar. El teclado escribe en la casilla marcada. */
+private const val USD = 0
+private const val RATE = 1
+private const val PIN = 2
+
+/** Asignacion: entra en USD y se acredita en CUP con [defaultRate], que se puede cambiar. Exige el PIN del cliente. El teclado escribe en la casilla marcada. */
 @Composable
-fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Exchange, String) -> Unit, initialUsd: String = "") {
+fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Exchange, String, String) -> Unit, initialUsd: String = "", initialPin: String = "") {
     var usd by rememberSaveable { mutableStateOf(initialUsd) }
     var rate by rememberSaveable { mutableStateOf(defaultRate?.let(Money::typed).orEmpty()) }
     // La primera cifra sustituye la tasa propuesta; con "borrar" se corrige.
     var proposed by rememberSaveable { mutableStateOf(defaultRate != null) }
-    var onRate by rememberSaveable { mutableStateOf(false) }
+    var pin by rememberSaveable { mutableStateOf(initialPin) }
+    var box by rememberSaveable { mutableIntStateOf(if (initialPin.isEmpty()) USD else PIN) }
     var note by rememberSaveable { mutableStateOf("") }
     val ex = Exchange(Money.parse(usd), Money.parse(rate))
     val ready = ex.cents in 1..Money.MAX_CENTS
-    KeypadPage("Asignar saldo", c, onBack, { if (onRate) { rate = Money.press(if (proposed && it != '<') "" else rate, it); proposed = false } else usd = Money.press(usd, it) }, {
+    val wrong = pin.length == 4 && pin != c.pin
+    KeypadPage("Asignar saldo", c, onBack, {
+        when (box) {
+            RATE -> { rate = Money.press(if (proposed && it != '<') "" else rate, it); proposed = false }
+            // Tras un PIN incorrecto, la primera cifra empieza otro.
+            PIN -> if (it == '<') pin = pin.dropLast(1) else if (it != '.' && (wrong || pin.length < 4)) pin = (if (wrong) "" else pin) + it
+            else -> usd = Money.press(usd, it)
+        }
+    }, {
         when {
-            ex.usd == 0L || ex.rate > 0 || onRate -> GoldButton("Asignar" + if (ready) " " + Money.show(ex.cents) else "", { onSave(ex, note) }, enabled = ready, busy = busy)
-            else -> GoldButton("Escribir la tasa", { onRate = true })
+            ex.usd > 0 && ex.rate == 0L && box != RATE -> GoldButton("Escribir la tasa", { box = RATE })
+            ready && c.pin.isNotEmpty() && pin.length < 4 && box != PIN -> GoldButton("Escribir el PIN", { box = PIN })
+            else -> GoldButton("Asignar" + if (ready) " " + Money.show(ex.cents) else "", { onSave(ex, note, pin) }, enabled = ready && c.pin.isNotEmpty() && pin == c.pin, busy = busy)
         }
     }) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            KeypadBox("Importe recibido", usd, "USD", !onRate, Modifier.weight(1f)) { onRate = false }
-            KeypadBox("Tasa de cambio", rate, "CUP", onRate, Modifier.weight(1f)) { onRate = true }
+            KeypadBox("Importe recibido", usd, "USD", box == USD, Modifier.weight(1f)) { box = USD }
+            KeypadBox("Tasa de cambio", rate, "CUP", box == RATE, Modifier.weight(1f)) { box = RATE }
         }
         Gap(10.dp)
+        if (c.pin.isNotEmpty()) { PinBox(pin, box == PIN, wrong) { box = PIN }; Gap(10.dp) }
         if (error != null) Alert(error, "")
+        else if (c.pin.isEmpty()) Alert("Este cliente no tiene PIN", "Es obligatorio para asignar saldo. La cuenta master puede ponérselo en Editar cliente.")
+        else if (wrong) Alert("PIN incorrecto", "Pídeselo otra vez al cliente.")
         else if (ex.cents > Money.MAX_CENTS) Alert("El importe es demasiado grande", "")
         else {
             NoteField(note, "Nota (opcional), ej.: pago en efectivo") { note = it }
@@ -367,6 +386,18 @@ private fun KeypadBox(label: String, text: String, unit: String, on: Boolean, mo
     modifier.clip(RoundedCornerShape(16.dp)).background(if (on) C.GoldTint else C.Surface).border(1.dp, if (on) C.Gold else C.Line, RoundedCornerShape(16.dp))
         .selectable(on, role = Role.RadioButton, onClick = onClick).padding(14.dp, 12.dp)
 ) { T(label, 13, if (on) C.Gold else C.Muted, W6, lines = 1); Big(Money.typing(text), unit, if (text.length > 6) 20 else 28, if (text.isEmpty()) C.Muted else C.Text) }
+
+/** PIN que dice el cliente; no se muestra. */
+@Composable
+private fun PinBox(pin: String, on: Boolean, wrong: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(if (on) C.GoldTint else C.Surface).border(1.dp, if (wrong) C.Out else if (on) C.Gold else C.Line, RoundedCornerShape(16.dp))
+        .selectable(on, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
+) {
+    T("PIN del cliente", 14, if (on) C.Gold else C.Muted, W6, Modifier.weight(1f), lines = 1)
+    Row(Modifier.clearAndSetSemantics { contentDescription = "${pin.length} de 4 números" }, Arrangement.spacedBy(12.dp)) {
+        repeat(4) { i -> Box(Modifier.size(12.dp).clip(CircleShape).then(if (i < pin.length) Modifier.background(if (wrong) C.Out else C.Text) else Modifier.border(1.5.dp, C.LineStrong, CircleShape))) }
+    }
+}
 
 @Composable
 private fun KeypadPage(title: String, c: ClientRow, onBack: () -> Unit, onKey: (Char) -> Unit, button: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) =

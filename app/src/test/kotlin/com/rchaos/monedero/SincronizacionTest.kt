@@ -27,7 +27,8 @@ import java.net.URL
 
 /** Atajo de las pruebas: asigna a tasa 1, o retira. */
 private suspend fun WalletRepository.addMovement(id: String, isIn: Boolean, cents: Long, note: String, strict: Boolean = false) =
-    if (isIn) deposit(id, Exchange(cents, 1_00), note) else withdraw(id, cents, note, strict)
+    if (isIn) deposit(id, Exchange(cents, 1_00), note, pinOf(id)) else withdraw(id, cents, note, strict)
+private suspend fun WalletRepository.pinOf(id: String) = client(id).first()?.pin.orEmpty()
 
 /** Dos telefonos contra el esquema real (supabase/test/servidor.mjs). Necesita MONEDERO_URL. */
 @RunWith(RobolectricTestRunner::class)
@@ -195,10 +196,15 @@ class SincronizacionTest {
         rejects("master") { b.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "7777") }
         a.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "7777"); a.engine.sync(); b.engine.sync()
         assertTrue(a.outbox().isEmpty()); assertEquals("7777", b.wallet.client(ana).first()!!.pin)
+        // Asignar saldo exige el PIN vigente; retirar no.
+        for (p in listOf("", "0482", "777")) rejects("PIN incorrecto") { b.wallet.deposit(ana, Exchange(10_00, 950_00), "", p) }
+        assertEquals(0L, b.balance(ana)); assertTrue(b.outbox().isEmpty())
+        b.wallet.deposit(ana, Exchange(10_00, 950_00), "", "7777"); b.wallet.withdraw(ana, 100_00, ""); assertEquals(9_400_00L, b.balance(ana)); b.engine.sync()
         rejects("genera uno") { a.wallet.updateClient(ana, "Ana", "Ruiz", true, pin = "") }
         // Anterior al PIN: se edita sin ponerselo.
         a.db.dao().putClients(listOf(ClientEntity("viejo", "Eva", "Paz", true, 1))); a.wallet.updateClient("viejo", "Eva", "Pérez", true, pin = "")
         assertEquals("", a.wallet.client("viejo").first()!!.pin)
+        rejects("no tiene PIN") { a.wallet.deposit("viejo", Exchange(10_00, 950_00), "", "") }
         // Sin conexion dos telefonos pueden coincidir: no se pierde ninguna alta.
         a.wallet.createClient("Leo", "Gil", "RC-000003-CCCC", pin = "5555"); val c = b.wallet.createClient("Mía", "Gil", "RC-000004-DDDD", pin = "5555")
         a.db.dao().dequeue(a.outbox().first { it.clientId == "viejo" }.opId); a.engine.sync(); b.engine.sync(); a.engine.sync()
@@ -212,7 +218,7 @@ class SincronizacionTest {
         assertEquals(45_125_00L, b.balance(id))
         b.engine.sync(); a.engine.sync()
         assertEquals(45_125_00L, a.balance(id)); assertEquals(Exchange(50_00, 950_00, 5_00), a.wallet.movements(id).first().single().exchange); assertEquals(950_00L, a.wallet.lastRate.first())
-        a.wallet.deposit(id, Exchange(20_00, 960_50), ""); a.wallet.withdraw(id, 1_000_00, "")
+        a.wallet.deposit(id, Exchange(20_00, 960_50), "", a.wallet.pinOf(id)); a.wallet.withdraw(id, 1_000_00, "")
         a.engine.sync(); b.engine.sync()
         assertTrue(a.outbox().isEmpty()); assertEquals(45_125_00L + 19_210_00 - 1_000_00, b.balance(id))
         assertNull(b.wallet.movements(id).first().first { !it.isIn }.exchange); assertEquals(OpeningDefaults(50_00, 5_00, 960_50), b.wallet.suggested.first())
@@ -227,7 +233,7 @@ class SincronizacionTest {
         val corte = a.auth.resetTotals(); a.wallet.keepTotalsReset(corte); b.engine.sync()
         for (t in listOf(a, b)) assertEquals(DayTotals(0, 0, 0) to corte, t.wallet.totals(day).first())
         assertEquals(saldo, b.balance(id)); assertEquals(3, b.wallet.movements(id).first().size)
-        Thread.sleep(5); b.wallet.deposit(id, Exchange(10_00, 970_00), ""); b.engine.sync(); a.engine.sync()
+        Thread.sleep(5); b.wallet.deposit(id, Exchange(10_00, 970_00), "", b.wallet.pinOf(id)); b.engine.sync(); a.engine.sync()
         assertEquals(DayTotals(9_700_00, 0, 10_00) to corte, a.wallet.totals(day).first())
         // Al dia siguiente el reinicio ya no cuenta.
         assertNull(a.wallet.totals(corte + 1).first().second)
