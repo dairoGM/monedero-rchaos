@@ -20,7 +20,9 @@ import java.util.concurrent.TimeUnit
 
 data class UserDto(
     val id: String, val name: String, val username: String, val role: String,
-    val active: Boolean = true, @SerializedName("must_change") val mustChange: Boolean = false
+    val active: Boolean = true, @SerializedName("must_change") val mustChange: Boolean = false,
+    /** Solo llegan en la lista de usuarios. [seenAgo] en segundos; null si nunca se ha conectado. */
+    val online: Boolean = false, @SerializedName("seen_ago") val seenAgo: Long? = null
 ) {
     val isMaster get() = role == "master"
 }
@@ -94,6 +96,7 @@ class Api(baseUrl: String, key: String) {
     suspend fun saveUser(token: String, id: String?, name: String, username: String, role: String, active: Boolean, password: String?) =
         rpc("app_save_user", UserDto::class.java, "p_token" to token, "p_id" to id, "p_name" to name, "p_username" to username,
             "p_role" to role, "p_active" to active, "p_password" to password)
+    suspend fun presence(token: String, online: Boolean) { rpc("app_presence", JsonObject::class.java, "p_token" to token, "p_online" to online) }
     suspend fun sync(token: String, ops: JsonArray, cursor: Long, limit: Int = 1000) =
         rpc("app_sync", SyncDto::class.java, "p_token" to token, "p_ops" to ops, "p_cursor" to cursor, "p_limit" to limit)
 }

@@ -112,17 +112,24 @@ fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> 
     if (ask) Confirm("¿Desactivar a ${c.name}?", "No podrá usar su tarjeta. Conserva su saldo de ${Money.show(c.balance)} y su historial, y puedes reactivarlo cuando quieras.", "Desactivar", { ask = false; onSave(saved, false) }, { ask = false })
 }
 
+private fun seen(u: UserDto) = when {
+    u.online -> "En línea"
+    u.seenAgo == null -> "Aún no se ha conectado"
+    else -> "Última vez: " + Dates.dayTime(System.currentTimeMillis() - u.seenAgo * 1000).replaceFirstChar { it.lowercase() }
+}
+
 data class UsersState(val list: List<UserDto>? = null, val error: String? = null)
 
 @Composable
 fun UsersScreen(s: UsersState, onRetry: () -> Unit, onNew: () -> Unit, onEdit: (UserDto) -> Unit) = Page(inBar = true) {
     TitleRow("Usuarios", onNew); Gap(8.dp)
     T("Personas que pueden entrar a la aplicación. Solo la cuenta master ve esta pantalla.", 14, C.Muted); Gap(10.dp)
+    s.list?.count { it.online }?.let { n -> NetStatus(n > 0, if (n == 1) "1 usuario conectado ahora" else "$n usuarios conectados ahora", C.Muted); Gap(6.dp) }
     if (s.error != null) { Gap(6.dp); Alert("No se pudo cargar la lista", s.error); Gap(12.dp); GhostButton("Intentar de nuevo", onRetry, icon = Ic.Sync) }
     else if (s.list == null) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = C.Gold) }
     s.list?.forEach { u ->
         Row(Modifier.fillMaxWidth().clickable { onEdit(u) }.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Avatar(u.name); Column(Modifier.weight(1f)) { T(u.name, 15, weight = W6, lines = 1); T(u.username, 13, C.Muted) }
+            Avatar(u.name); Column(Modifier.weight(1f)) { T(u.name, 15, weight = W6, lines = 1); T(u.username, 13, C.Muted, lines = 1); if (u.active) NetStatus(u.online, seen(u), C.Muted) }
             Column(horizontalAlignment = Alignment.End) { T(if (u.isMaster) "Master" else "Operador", 14, if (u.isMaster) C.Gold else C.Text, W6); T(if (u.active) "Activo" else "Desactivado", 13, if (u.active) C.In else C.Muted) }
         }
         HorizontalDivider(color = C.Line)

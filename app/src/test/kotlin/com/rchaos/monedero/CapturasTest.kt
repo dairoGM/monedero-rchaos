@@ -30,7 +30,7 @@ private val clients = listOf(
     ClientRow("2", "Dayana", "Pérez Acosta", true, now, "RC-000117-V8HN", now, 3400_00), ClientRow("3", "Luis Alberto", "Cruz Vega", true, now, "RC-000109-B2WZ", now, 12300_00),
     ClientRow("4", "Marielis", "Suárez León", true, now, "RC-000131-M4TR", now, -780_50), ClientRow("5", "Osmany", "Rivero Díaz", true, now, null, null, 0), yan,
     ClientRow("6", "Reinier", "Hernández Soto", false, now, "RC-000126-J6PC", now, 3150_00))
-private val users = listOf(UserDto("a", "Lisandra Gómez", "master", "master"), UserDto("b", "Ernesto Ruiz", "ernesto", "operator"), UserDto("c", "Claudia Fonseca", "claudia", "operator", false))
+private val users = listOf(UserDto("a", "Lisandra Gómez", "master", "master", online = true, seenAgo = 5), UserDto("b", "Ernesto Ruiz", "ernesto", "operator", seenAgo = 90_000), UserDto("d", "Yosvany Prieto", "yosvany", "operator"), UserDto("c", "Claudia Fonseca", "claudia", "operator", false))
 private fun op(i: Long, type: String, label: String, detail: String, error: String? = null) = OutboxEntity(i, "$i", type, "1", "$i", "{}", "a", now, label, detail, error)
 private val queue = listOf(op(1, Op.MOVEMENT, "Yaneisy Morales Peña", "Retiro −$850.00"), op(2, Op.CLIENT_CREATE, "Osmany Rivero Díaz", "Cliente nuevo"), op(3, Op.MOVEMENT, "Dayana Pérez Acosta", "Asignación +$3,000.00"))
 private val home = HomeState("Lisandra Gómez", false, 3, 0, 0, DayTotals(3000_00, 2070_00), listOf(RecentRow("5", "1", "Yaneisy Morales Peña", false, 850_00, now, 1), RecentRow("6", "2", "Dayana Pérez Acosta", true, 3000_00, now, 0)))

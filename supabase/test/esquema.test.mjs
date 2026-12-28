@@ -85,6 +85,18 @@ const t = await sync(O.token); assert.equal(vistos.size, t.clients.length + t.ca
 r = await sync(O.token, [], c); assert.equal(r.clients.length + r.cards.length + r.movements.length, 0); assert.equal(r.cursor, c);
 ok('descarga por páginas completa y sin repetir');
 
+const lista = async () => Object.fromEntries((await rpc('app_list_users', { p_token: M.token })).map(x => [x.username, x]));
+assert.deepEqual([(await lista()).oper.online, (await lista()).oper.seen_ago], [false, null]);
+const O2 = await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper' });
+const estar = (t, si) => rpc('app_presence', { p_token: t, p_online: si });
+await estar(O.token, true); await estar(O2.token, true);
+let q = await lista(); assert.equal(q.oper.online, true); assert.equal(q.master.online, false); assert.ok(q.oper.seen_ago <= 2);
+await estar(O.token, false); assert.equal((await lista()).oper.online, true);
+await db.exec("update app_sessions set online_at = online_at - interval '91 seconds'"); assert.equal((await lista()).oper.online, false);
+await estar(O2.token, true); await estar(O2.token, false); assert.equal((await lista()).oper.online, false);
+await falla(estar(id(), true), /SESION_INVALIDA/); await falla(rpc('app_list_users', { p_token: O.token }), /master/);
+ok('conectados: por teléfono, al salir y por tiempo; solo los ve el master');
+
 const u = { p_token: M.token, p_id: O.user.id, p_name: 'Oper', p_username: 'oper', p_role: 'operator', p_password: null };
 await rpc('app_save_user', { ...u, p_active: false }); await falla(sync(O.token), /SESION_INVALIDA/);
 assert.match((await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper' })).error, /desactivada/);

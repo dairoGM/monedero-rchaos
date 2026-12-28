@@ -9,8 +9,12 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -174,6 +178,22 @@ class SincronizacionTest {
         b.wallet.addMovement(id, false, 50_00, ""); b.engine.sync()
         a.engine.sync(); b.engine.sync()
         assertTrue(a.outbox().isEmpty()); assertEquals(-50_00, a.balance(id)); assertEquals(-50_00, b.balance(id))
+    }
+
+    @Test fun usuariosConectados() = runBlocking {
+        val (a, b) = pair()
+        suspend fun online() = a.auth.users().filter { it.online }.map { it.username }.toSet()
+        suspend fun until(vararg who: String) = withTimeout(10_000) { while (online() != who.toSet()) delay(50) }
+        assertEquals(emptySet<String>(), online()); assertNull(a.auth.users().first { it.username == "ernesto" }.seenAgo)
+        val pa = launch(Dispatchers.IO) { Presence(Api(url, "x"), a.session, 200).run() }
+        val pb = launch(Dispatchers.IO) { Presence(Api(url, "x"), b.session, 200).run() }
+        until("master", "ernesto")
+        b.auth.logout(); until("master")                                   // salir de la sesion
+        b.auth.login("ernesto", "nueva-ernesto"); until("master", "ernesto")
+        pb.cancelAndJoin(); until("master")                                // cerrar la app
+        assertNotNull(a.auth.users().first { it.username == "ernesto" }.seenAgo)
+        rejects("master") { b.auth.users() }
+        pa.cancelAndJoin()
     }
 
     @Test fun telefonoYWhatsappLleganAlOtroTelefono() = runBlocking {

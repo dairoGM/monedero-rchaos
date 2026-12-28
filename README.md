@@ -9,7 +9,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo y permite asignar o retirar dinero, con recibo.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición y cambio de tarjeta por pérdida o daño.
-- **Usuarios:** una cuenta master y operadores. El master crea cuentas y las desactiva.
+- **Usuarios:** una cuenta master y operadores. El master crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
 - **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. La app siempre muestra si hay conexión, lo que está en espera y lo que el servidor rechazó.
 
 ## Tecnología

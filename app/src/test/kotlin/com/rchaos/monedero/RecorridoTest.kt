@@ -73,7 +73,7 @@ class RecorridoTest {
         icon("Leer tarjeta"); code("RC-000148-7K2M"); see("Esta tarjeta ya no sirve"); heard(CardSound.Free, CardSound.Foreign); tap("Ver ese cliente"); see("$699.50")
         icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); heard(CardSound.Assigned)
         tap("Clientes"); see("1 cliente activo"); tap("Nuevo"); icon("Volver")
-        tap("Usuarios"); see("Lisandra Gómez"); tap("Nuevo")
+        tap("Usuarios"); see("Lisandra Gómez"); see("0 usuarios conectados ahora"); see("Aún no se ha conectado"); tap("Nuevo")
         type("Nombre y apellidos", "Ernesto"); type("Usuario", "master"); type("Contraseña inicial", "corta"); tap("Crear usuario")
         see("Escribe también los apellidos"); see("Ese usuario ya existe"); see("al menos 8 caracteres"); shot("24-usuario-errores")
         type("Nombre y apellidos", "Ernesto Ruiz"); type("Usuario", "ernesto"); type("Contraseña inicial", "clave-ernesto"); tap("Crear usuario"); see("Ernesto Ruiz")

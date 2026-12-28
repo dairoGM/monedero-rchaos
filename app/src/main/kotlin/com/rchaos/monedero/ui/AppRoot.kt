@@ -12,8 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -33,6 +36,7 @@ import com.rchaos.monedero.data.UserDto
 import com.rchaos.monedero.data.WalletRepository
 import com.rchaos.monedero.ui.screens.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
@@ -104,8 +108,8 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
         sync.changed()
     }
 
-    fun loadUsers() = viewModelScope.launch {
-        _ui.update { it.copy(users = it.users.copy(error = null)) }
+    fun retryUsers() { _ui.update { it.copy(users = UsersState()) }; viewModelScope.launch { loadUsers() } }
+    suspend fun loadUsers() {
         val s = try { UsersState(auth.users()) } catch (e: AppError) { UsersState(null, e.message) }
         _ui.update { it.copy(users = s) }
     }
@@ -214,8 +218,10 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                     WithClient(vm, e.id()) { c -> EditClientScreen(c, ui.busy, ui.error, nav::popBackStack, { d, on -> vm.updateClient(c.id, d, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }) }
                 }
                 composable("users") {
-                    LaunchedEffect(Unit) { vm.loadUsers() }
-                    UsersScreen(ui.users, { vm.loadUsers() }, { go("user/new") }, { go("user/${it.id}") })
+                    val life = LocalLifecycleOwner.current
+                    // Se refresca sola mientras esta a la vista.
+                    LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { vm.loadUsers(); delay(15_000) } } }
+                    UsersScreen(ui.users, vm::retryUsers, { go("user/new") }, { go("user/${it.id}") })
                 }
                 composable("user/{id}") { e ->
                     val u = ui.users.list?.firstOrNull { it.id == e.id() }

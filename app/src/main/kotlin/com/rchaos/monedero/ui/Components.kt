@@ -193,11 +193,11 @@ fun CheckRow(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     T(text, 15, modifier = Modifier.weight(1f))
 }
 
-/** Estado de la conexion, siempre a la vista. */
+/** Punto de color con el estado de la conexion. */
 @Composable
-fun NetStatus(online: Boolean) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    val color = if (online) C.In else C.Out
-    Box(Modifier.size(8.dp).clip(CircleShape).background(color)); T(if (online) "En línea" else "Sin conexión", 13, color, W6)
+fun NetStatus(online: Boolean, text: String = if (online) "En línea" else "Sin conexión", off: Color = C.Out) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val color = if (online) C.In else off
+    Box(Modifier.size(8.dp).clip(CircleShape).background(color)); T(text, 13, color, W6)
 }
 
 @Composable

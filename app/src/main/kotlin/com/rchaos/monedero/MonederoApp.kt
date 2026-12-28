@@ -17,6 +17,7 @@ import androidx.work.Configuration
 import com.rchaos.monedero.data.Api
 import com.rchaos.monedero.data.AuthRepository
 import com.rchaos.monedero.data.Config
+import com.rchaos.monedero.data.Presence
 import com.rchaos.monedero.data.SessionStore
 import com.rchaos.monedero.data.SyncEngine
 import com.rchaos.monedero.data.SyncManager
@@ -40,8 +41,9 @@ import javax.inject.Singleton
 class MonederoApp : Application(), Configuration.Provider {
     @Inject lateinit var workers: HiltWorkerFactory
     @Inject lateinit var sync: SyncManager
+    @Inject lateinit var presence: Presence
     override val workManagerConfiguration get() = Configuration.Builder().setWorkerFactory(workers).build()
-    override fun onCreate() { super.onCreate(); sync.start() }
+    override fun onCreate() { super.onCreate(); sync.start(); presence.start() }
 }
 
 @AndroidEntryPoint
@@ -69,5 +71,6 @@ object AppModule {
     @Provides @Singleton fun manager(@ApplicationContext c: Context, e: SyncEngine, s: SessionStore) = SyncManager(c, e, s)
     @Provides @Singleton fun wallet(db: WalletDb, s: SessionStore) = WalletRepository(db, s)
     @Provides @Singleton fun auth(api: Api, s: SessionStore) = AuthRepository(api, s)
+    @Provides @Singleton fun presence(api: Api, s: SessionStore) = Presence(api, s)
     @Provides @Singleton fun sounds(@ApplicationContext c: Context): CardSounds = PoolCardSounds(c)
 }
