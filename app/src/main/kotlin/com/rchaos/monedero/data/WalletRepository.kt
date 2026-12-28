@@ -2,8 +2,11 @@ package com.rchaos.monedero.data
 
 import androidx.room.withTransaction
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
+
+private const val STRICT = "strict"
 
 /** Comprobante: el cliente y su saldo tal como estaban antes del movimiento. */
 data class Receipt(val movement: MovementEntity, val client: ClientRow, val before: Long)
@@ -32,12 +35,14 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
         return if (card.active) CardLookup.Owned(client) else CardLookup.Retired(client)
     }
 
-    suspend fun createClient(firstName: String, lastName: String, code: String): String = db.withTransaction {
+    suspend fun createClient(firstName: String, lastName: String, code: String, phone: String = "", whatsapp: String = ""): String = db.withTransaction {
         val first = clean(firstName, "el nombre"); val last = clean(lastName, "los apellidos")
+        val tel = phone(phone); val wa = phone(whatsapp)
         requireFree(code)
         val id = UUID.randomUUID().toString(); val now = System.currentTimeMillis()
-        dao.putClients(listOf(ClientEntity(id, first, last, true, now)))
-        enqueue(Op.CLIENT_CREATE, id, id, "$first $last", "Cliente nuevo", mapOf("id" to id, "first_name" to first, "last_name" to last, "at" to now))
+        dao.putClients(listOf(ClientEntity(id, first, last, true, now, tel, wa)))
+        enqueue(Op.CLIENT_CREATE, id, id, "$first $last", "Cliente nuevo", 
+            mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "at" to now))
         putCard(id, code, "$first $last", now)
         id
     }
@@ -50,17 +55,22 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
         putCard(clientId, code, c.name, System.currentTimeMillis())
     }
 
-    suspend fun updateClient(id: String, firstName: String, lastName: String, active: Boolean) = db.withTransaction {
+    suspend fun updateClient(id: String, firstName: String, lastName: String, active: Boolean, phone: String? = null, whatsapp: String? = null) = db.withTransaction {
         requireMaster()
-        val first = clean(firstName, "el nombre"); val last = clean(lastName, "los apellidos")
         val c = dao.clientNow(id) ?: throw AppError.Rejected("El cliente no existe")
-        if (c.firstName == first && c.lastName == last && c.active == active) return@withTransaction
-        dao.putClients(listOf(ClientEntity(id, first, last, active, c.createdAt)))
+        // Un nombre guardado antes de existir la validacion no debe impedir desactivar al cliente.
+        val first = if (firstName == c.firstName) firstName else clean(firstName, "el nombre")
+        val last = if (lastName == c.lastName) lastName else clean(lastName, "los apellidos")
+        val tel = phone?.let(::phone) ?: c.phone; val wa = whatsapp?.let(::phone) ?: c.whatsapp
+        if (c.firstName == first && c.lastName == last && c.active == active && c.phone == tel && c.whatsapp == wa) return@withTransaction
+        dao.putClients(listOf(ClientEntity(id, first, last, active, c.createdAt, tel, wa)))
         val what = if (active == c.active) "Datos del cliente" else if (active) "Cliente reactivado" else "Cliente desactivado"
-        enqueue(Op.CLIENT_UPDATE, id, id, "$first $last", what, mapOf("id" to id, "first_name" to first, "last_name" to last, "active" to active))
+        enqueue(Op.CLIENT_UPDATE, id, id, "$first $last", what, 
+            mapOf("id" to id, "first_name" to first, "last_name" to last, "phone" to tel, "whatsapp" to wa, "active" to active))
     }
 
-    suspend fun addMovement(clientId: String, isIn: Boolean, cents: Long, note: String): Receipt = db.withTransaction {
+    /** [strict]: el servidor lo rechaza si ya no hay saldo. Despues de enviarlo hay que llamar a [settle]. */
+    suspend fun addMovement(clientId: String, isIn: Boolean, cents: Long, note: String, strict: Boolean = false): Receipt = db.withTransaction {
         val user = me()
         val c = dao.clientNow(clientId) ?: throw AppError.Rejected("El cliente no existe")
         if (!c.active) throw AppError.Rejected("El cliente está desactivado")
@@ -70,8 +80,26 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
             System.currentTimeMillis(), user.name, MovementStatus.PENDING)
         dao.putMovements(listOf(m))
         enqueue(Op.MOVEMENT, clientId, m.id, c.name, (if (isIn) "Asignación " else "Retiro ") + Money.signed(cents, isIn),
-            mapOf("id" to m.id, "client_id" to clientId, "card_code" to c.cardCode, "type" to if (isIn) "in" else "out", "cents" to cents, "note" to m.note, "at" to m.at))
+            mapOf("id" to m.id, "client_id" to clientId, "card_code" to c.cardCode, "type" to if (isIn) "in" else "out", "cents" to cents, "note" to m.note, "at" to m.at) + if (strict) mapOf(STRICT to true) else emptyMap())
         Receipt(m, c, c.balance)
+    }
+
+    /**
+     * Cierra un retiro enviado con strict. Si el servidor lo rechazo, no ocurrio: se borra y se
+     * informa. Si no hubo respuesta, pasa a ser un retiro sin conexion y el servidor lo aceptara.
+     */
+    suspend fun settle(r: Receipt) {
+        val error = db.withTransaction {
+            val op = dao.queued(r.movement.id) ?: return@withTransaction null
+            if (op.error == null) {
+                dao.setPayload(op.opId, JsonParser.parseString(op.payload).asJsonObject.apply { remove(STRICT) }.toString())
+                return@withTransaction null
+            }
+            dao.dequeue(op.opId); dao.dropMovement(r.movement.id)
+            if (!op.error.startsWith("Saldo insuficiente")) op.error
+            else "No se cobró: otro teléfono acaba de usar ese saldo. Disponible: ${Money.show(dao.clientNow(r.client.id)?.balance ?: 0)}"
+        }
+        if (error != null) throw AppError.Rejected(error)
     }
 
     suspend fun dismiss(opId: String) = dao.dequeue(opId)
@@ -88,7 +116,8 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
 
     private fun me() = session.user.value ?: throw AppError.Unauthorized()
     private fun requireMaster() { if (!me().isMaster) throw AppError.Rejected("Solo la cuenta master puede hacer esto") }
-    private fun clean(s: String, what: String) = s.trim().replace(Regex("\\s+"), " ").take(80).ifEmpty { throw AppError.Rejected("Escribe $what") }
+    private fun clean(s: String, what: String) = Check.tidy(s).also { v -> Check.name(v, what)?.let { throw AppError.Rejected(it) } }
+    private fun phone(s: String) = Check.phone(s)?.let { throw AppError.Rejected(it) } ?: Check.digits(s)
 
     private suspend fun enqueue(type: String, clientId: String, ref: String, label: String, detail: String, data: Map<String, Any?>) =
         dao.enqueue(OutboxEntity(opId = UUID.randomUUID().toString(), type = type, clientId = clientId, ref = ref, payload = Gson().toJson(data),
@@ -104,7 +133,7 @@ class AuthRepository(private val api: Api, private val session: SessionStore) {
     suspend fun needsMaster(): Boolean? = try { !api.status().hasUsers } catch (e: AppError) { null }
 
     suspend fun register(name: String, username: String, password: String) =
-        accept(api.registerFirst(name.trim(), username, password), password)
+        accept(api.registerFirst(Check.tidy(name), username, password), password)
 
     suspend fun login(username: String, password: String) {
         val known = session.byUsername(username)
@@ -129,7 +158,7 @@ class AuthRepository(private val api: Api, private val session: SessionStore) {
 
     suspend fun users() = guard { api.users(token()) }
     suspend fun saveUser(id: String?, name: String, username: String, role: String, active: Boolean, password: String?) =
-        guard { api.saveUser(token(), id, name.trim(), username, role, active, password?.ifEmpty { null }) }.also(session::update)
+        guard { api.saveUser(token(), id, Check.tidy(name), username, role, active, password?.ifEmpty { null }) }.also(session::update)
 
     fun logout() = session.signOut()
     private fun token() = session.currentAccount()?.token ?: throw AppError.Unauthorized()

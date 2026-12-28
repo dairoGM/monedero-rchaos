@@ -4,13 +4,13 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 
 ## Qué hace
 
-- **Leer tarjetas:** QR o código de barras con la cámara, con linterna, o el código escrito a mano. Funciona sin conexión.
-- **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos. Una tarjeta no puede pertenecer a dos clientes.
+- **Leer tarjetas:** QR o código de barras con la cámara, con linterna, o el código escrito a mano. Funciona sin conexión. Suena distinto si la tarjeta ya tiene cliente, si está libre o si el código no es de RCHAO'S.
+- **Registrar clientes:** si la tarjeta está libre, se asigna a un cliente nuevo con nombre y apellidos, y teléfono y WhatsApp opcionales. Una tarjeta no puede pertenecer a dos clientes.
 - **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo y permite asignar o retirar dinero, con recibo.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición y cambio de tarjeta por pérdida o daño.
 - **Usuarios:** una cuenta master y operadores. El master crea cuentas y las desactiva.
-- **Sincronizar:** cada cambio se guarda primero en el teléfono y se envía después. La app muestra lo que está en espera y lo que el servidor rechazó.
+- **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. La app siempre muestra si hay conexión, lo que está en espera y lo que el servidor rechazó.
 
 ## Tecnología
 
@@ -58,7 +58,8 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
 - Operadores y master asignan y retiran saldo y registran clientes. Solo el master edita clientes, cambia tarjetas y gestiona usuarios.
-- Con conexión no se puede retirar más del saldo. Sin conexión se usa el último saldo conocido: si dos teléfonos cobran a la vez y el saldo queda negativo, la app lo avisa.
+- Con conexión, el servidor autoriza cada retiro. Si dos teléfonos intentan gastar el mismo saldo a la vez, solo pasa uno y el otro recibe el aviso.
+- Sin conexión se usa el último saldo conocido. Si dos teléfonos cobran así el mismo saldo, queda negativo y la app lo avisa.
 - Un movimiento no se edita ni se borra: se corrige con otro movimiento.
 
 ## Compilar
@@ -79,7 +80,7 @@ La APK queda en `app/build/outputs/apk/release/`. Para una versión nueva, sube 
 
 ## Servidor
 
-`supabase/001_esquema.sql` crea todo lo necesario en una base vacía. Crea la cuenta master en cuanto lo apliques: hasta entonces, quien conozca la dirección y la clave pública puede registrarla. La app solo lleva la clave pública. Las tablas están cerradas y todo pasa por las funciones `app_*`, que comprueban la sesión y el rol.
+Los archivos `supabase/*.sql` se aplican en orden sobre una base vacía. Crea la cuenta master en cuanto lo apliques: hasta entonces, quien conozca la dirección y la clave pública puede registrarla. La app solo lleva la clave pública. Las tablas están cerradas y todo pasa por las funciones `app_*`, que comprueban la sesión y el rol.
 
 Nunca pongas la contraseña de la base de datos en este repositorio ni en la app.
 
@@ -89,13 +90,13 @@ Nunca pongas la contraseña de la base de datos en este repositorio ni en la app
 cd supabase/test && npm install
 npm test                              # reglas del servidor
 PORT=54998 node servidor.mjs          # servidor de prueba, déjalo abierto
+PORT=54997 node servidor.mjs          # otro igual, en otra terminal
 ```
 
-En otra terminal, de una en una, porque comparten el servidor de prueba:
+En otra terminal:
 
 ```
-MONEDERO_URL=http://127.0.0.1:54998/ ./gradlew testDebugUnitTest --tests '*SincronizacionTest' --tests '*CapturasTest'
-MONEDERO_URL=http://127.0.0.1:54998/ ./gradlew testDebugUnitTest --tests '*RecorridoTest'
+MONEDERO_URL=http://127.0.0.1:54998/ MONEDERO_URL_2=http://127.0.0.1:54997/ ./gradlew testDebugUnitTest
 ```
 
 Las imágenes de cada pantalla quedan en `capturas/`.

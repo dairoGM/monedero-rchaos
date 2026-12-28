@@ -3,6 +3,7 @@ package com.rchaos.monedero
 import android.app.Application
 import android.content.Context
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -22,7 +23,9 @@ import com.rchaos.monedero.data.SyncManager
 import com.rchaos.monedero.data.WalletDb
 import com.rchaos.monedero.data.WalletRepository
 import com.rchaos.monedero.ui.AppRoot
+import com.rchaos.monedero.ui.CardSounds
 import com.rchaos.monedero.ui.MonederoTheme
+import com.rchaos.monedero.ui.PoolCardSounds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -45,6 +48,7 @@ class MonederoApp : Application(), Configuration.Provider {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC // Las teclas de volumen ajustan los avisos del lector.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent { MonederoTheme { AppRoot() } }
     }
@@ -65,4 +69,5 @@ object AppModule {
     @Provides @Singleton fun manager(@ApplicationContext c: Context, e: SyncEngine, s: SessionStore) = SyncManager(c, e, s)
     @Provides @Singleton fun wallet(db: WalletDb, s: SessionStore) = WalletRepository(db, s)
     @Provides @Singleton fun auth(api: Api, s: SessionStore) = AuthRepository(api, s)
+    @Provides @Singleton fun sounds(@ApplicationContext c: Context): CardSounds = PoolCardSounds(c)
 }

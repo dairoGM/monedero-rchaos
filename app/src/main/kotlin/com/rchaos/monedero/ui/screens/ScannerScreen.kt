@@ -64,7 +64,7 @@ import java.util.concurrent.Executors
 /** [camera] recibe si la linterna va encendida y a quien avisar de cada codigo leido. */
 @Composable
 fun ScannerScreen(
-    title: String, onBack: () -> Unit, onCode: (String) -> Unit, error: String? = null,
+    title: String, onBack: () -> Unit, onCode: (String) -> Unit, error: String? = null, onForeign: () -> Unit = {},
     camera: @Composable (Boolean, (String) -> Unit) -> Unit = { torch, onRaw -> CameraView(torch, onRaw) }
 ) {
     val context = LocalContext.current
@@ -79,7 +79,7 @@ fun ScannerScreen(
     Box(Modifier.fillMaxSize().background(Color(0xFF131313))) {
         if (allowed) camera(torch) { raw ->
             val code = CardCode.parse(raw)
-            if (code == null) foreign = true else if (!done && !typing) { done = true; onCode(code) }
+            if (done || typing) Unit else if (code == null) foreign = true else { done = true; onCode(code) }
         }
         Canvas(Modifier.fillMaxSize()) {
             // Marco con las proporciones de una tarjeta.
@@ -117,7 +117,7 @@ fun ScannerScreen(
         }
     }
     LaunchedEffect(error) { if (error != null) done = false }
-    LaunchedEffect(foreign) { if (foreign) { kotlinx.coroutines.delay(3500); foreign = false } }
+    LaunchedEffect(foreign) { if (foreign) { onForeign(); kotlinx.coroutines.delay(3500); foreign = false } }
     // Al volver de Ajustes se comprueba otra vez el permiso.
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {

@@ -62,6 +62,23 @@ r = await sync(O.token, [{ ...mov(b, 'in', 800), by: M.user.id }]);
 assert.equal(r.movements.find(x => x.cents === 800).by, 'Oper');
 ok('retiro sin conexión puede dejar saldo negativo; la autoría no se puede suplantar');
 
+const k = id();
+r = await sync(M.token, [op('client_create', { id: k, first_name: 'Caro', last_name: 'Díaz', phone: '+5353676370', whatsapp: '53676370', at: Date.now() }), mov(k, 'in', 5000)]);
+assert.ok(r.results.every(x => x.ok)); assert.equal(r.clients.find(x => x.id === k).phone, '+5353676370');
+r = await sync(M.token, [op('client_update', { id: k, first_name: 'Carla', last_name: 'Díaz', active: true })]);
+assert.deepEqual([r.clients.find(x => x.id === k)].map(x => [x.first_name, x.phone, x.whatsapp]), [['Carla', '+5353676370', '53676370']]);
+r = await sync(M.token, [op('client_update', { id: k, first_name: 'Carla', last_name: 'Díaz', phone: '', whatsapp: 'abc', active: true })]); assert.equal(r.results[0].ok, false);
+r = await sync(M.token, [op('client_update', { id: k, first_name: 'Carla', last_name: 'Díaz', phone: '', whatsapp: '', active: true })]); assert.equal(r.clients.find(x => x.id === k).phone, '');
+ok('teléfono y WhatsApp opcionales; la app 1.0 no los borra');
+
+const r1 = mov(k, 'out', 5000, { strict: true }), r2 = mov(k, 'out', 5000, { strict: true });
+const [x1, x2] = await Promise.all([sync(M.token, [r1]), sync(O.token, [r2])]);
+assert.deepEqual([x1.results[0].ok, x2.results[0].ok].sort(), [false, true]);
+assert.match((x1.results[0].ok ? x2 : x1).results[0].error, /^Saldo insuficiente\. Disponible: \$0\.00$/);
+r = await sync(M.token, [x1.results[0].ok ? r1 : r2]); assert.equal(r.results[0].ok, true);
+assert.equal(r.movements.filter(x => x.client_id === k && x.type === 'out').length, 1);
+ok('saldo 50 y dos retiros de 50 a la vez: solo pasa uno');
+
 let c = 0, vistos = new Set(), vueltas = 0;
 do { r = await sync(O.token, [], c, 2); for (const k of ['clients', 'cards', 'movements']) r[k].forEach(x => vistos.add(x.id ?? x.code)); c = r.cursor; vueltas++; } while (r.more && vueltas < 50);
 const t = await sync(O.token); assert.equal(vistos.size, t.clients.length + t.cards.length + t.movements.length); assert.ok(vueltas > 3);

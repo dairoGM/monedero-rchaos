@@ -43,7 +43,7 @@ import javax.inject.Inject
 data class UiState(val ready: Boolean = false, val register: Boolean = false, val busy: Boolean = false, val error: String? = null, val users: UsersState = UsersState(), val receipt: Receipt? = null)
 
 @HiltViewModel
-class AppViewModel @Inject constructor(private val auth: AuthRepository, val wallet: WalletRepository, val sync: SyncManager) : ViewModel() {
+class AppViewModel @Inject constructor(private val auth: AuthRepository, val wallet: WalletRepository, val sync: SyncManager, val sounds: CardSounds) : ViewModel() {
     private val _ui = MutableStateFlow(UiState())
     val ui = _ui.asStateFlow()
     val user = auth.user
@@ -83,19 +83,23 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
         // Si parece libre, antes se comprueba que otro telefono no la haya asignado ya.
         var r = wallet.lookup(code)
         if (r == CardLookup.Free) { sync.freshen(); r = wallet.lookup(code) } else sync.request()
+        // Una tarjeta anulada suena como un codigo que no sirve.
+        sounds.play(when (r) { is CardLookup.Owned -> CardSound.Assigned; CardLookup.Free -> CardSound.Free; is CardLookup.Retired -> CardSound.Foreign })
         then(r)
     }
 
-    fun createClient(first: String, last: String, code: String, then: (String) -> Unit) {
+    fun createClient(d: ClientData, code: String, then: (String) -> Unit) {
         var id = ""
-        run({ then(id) }) { id = wallet.createClient(first, last, code); sync.changed() }
+        run({ then(id) }) { id = wallet.createClient(d.first, d.last, code, d.phone, d.whatsapp); sync.changed() }
     }
     fun assignCard(id: String, code: String, then: () -> Unit) = run(then) { wallet.assignCard(id, code); sync.changed() }
-    fun updateClient(id: String, first: String, last: String, active: Boolean, then: () -> Unit) = run(then) { wallet.updateClient(id, first, last, active); sync.changed() }
+    fun updateClient(id: String, d: ClientData, active: Boolean, then: () -> Unit) = run(then) { wallet.updateClient(id, d.first, d.last, active, d.phone, d.whatsapp); sync.changed() }
 
     fun addMovement(c: ClientRow, isIn: Boolean, cents: Long, note: String, then: () -> Unit) = run(then) {
-        if (!isIn) sync.freshen()
-        val r = wallet.addMovement(c.id, isIn, cents, note)
+        // Con conexion el servidor autoriza el retiro: dos telefonos no pueden gastar el mismo saldo.
+        val strict = !isIn && sync.freshen()
+        val r = wallet.addMovement(c.id, isIn, cents, note, strict)
+        if (strict) { sync.schedule(); sync.freshen(8000); wallet.settle(r) }
         _ui.update { it.copy(receipt = r) }
         sync.changed()
     }
@@ -184,7 +188,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                                     else -> free = code
                                 }
                             }
-                        }, ui.error)
+                        }, ui.error, { vm.sounds.play(CardSound.Foreign) })
                     }
                     val code = free
                     if (code != null && target != null) WithClient(vm, target) { c ->
@@ -195,7 +199,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("new/{code}") { e ->
                     val code = e.arguments?.getString("code").orEmpty()
-                    NewCardScreen(code, ui.busy, ui.error, nav::popBackStack) { a, b -> vm.createClient(a, b, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
+                    NewCardScreen(code, ui.busy, ui.error, nav::popBackStack) { d -> vm.createClient(d, code) { id -> nav.navigate("client/$id") { popUpTo("home") } } }
                 }
                 composable("taken/{code}?client={client}") { e ->
                     val code = e.arguments?.getString("code").orEmpty(); val target = e.arguments?.getString("client").orEmpty()
@@ -207,7 +211,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                         { nav.navigate("client/${owner.id}") { popUpTo("home") } })
                 }
                 composable("edit/{id}") { e ->
-                    WithClient(vm, e.id()) { c -> EditClientScreen(c, ui.busy, ui.error, nav::popBackStack, { a, b, on -> vm.updateClient(c.id, a, b, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }) }
+                    WithClient(vm, e.id()) { c -> EditClientScreen(c, ui.busy, ui.error, nav::popBackStack, { d, on -> vm.updateClient(c.id, d, on) { nav.popBackStack() } }, { go("scan?client=${c.id}") }) }
                 }
                 composable("users") {
                     LaunchedEffect(Unit) { vm.loadUsers() }
@@ -215,15 +219,15 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("user/{id}") { e ->
                     val u = ui.users.list?.firstOrNull { it.id == e.id() }
-                    if (u != null || e.id() == "new") UserFormScreen(u, u?.id == me.id, ui.busy, ui.error, nav::popBackStack) { n, un, role, on, p -> vm.saveUser(u?.id, n, un, role, on, p) { nav.popBackStack() } }
+                    if (u != null || e.id() == "new") UserFormScreen(u, u?.id == me.id, ui.busy, ui.error, nav::popBackStack, ui.users.list.orEmpty().filter { it.id != u?.id }.map { it.username }) { n, un, role, on, p -> vm.saveUser(u?.id, n, un, role, on, p) { nav.popBackStack() } }
                 }
                 composable("sync") {
                     val last by vm.wallet.lastSync.collectAsStateWithLifecycle(null)
-                    SyncScreen(sync, last, outbox, vm.sync::request) { vm.dismiss(it) }
+                    SyncScreen(sync, last, outbox) { vm.dismiss(it) }
                 }
             }
         }
-        if (route in TABS) BottomBar(if (route == "client/{id}") "clients" else route.orEmpty(), me.isMaster, outbox.size, go)
+        if (route in TABS) BottomBar(if (route == "client/{id}") "clients" else route.orEmpty(), me.isMaster, outbox.size, sync.online, go)
     }
 }
 

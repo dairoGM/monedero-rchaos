@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,10 +43,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rchaos.monedero.R
+import com.rchaos.monedero.data.Check
 import com.rchaos.monedero.data.ClientRow
 import com.rchaos.monedero.data.DayTotals
 import com.rchaos.monedero.data.Money
@@ -60,7 +63,7 @@ data class HomeState(val name: String, val online: Boolean, val pending: Int, va
 @Composable
 fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit) = Page(inBar = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23) }
+        Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23); NetStatus(s.online) }
         IconBtn(Ic.Exit, "Cerrar sesión", onLogout, border = C.Line)
     }
     Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
@@ -86,13 +89,12 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit) = Page(
 fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 
 @Composable
-fun NewCardScreen(code: String, busy: Boolean, error: String?, onBack: () -> Unit, onAssign: (String, String) -> Unit) {
-    var first by rememberSaveable { mutableStateOf("") }
-    var last by rememberSaveable { mutableStateOf("") }
-    val ready = first.isNotBlank() && last.isNotBlank()
+fun NewCardScreen(code: String, busy: Boolean, error: String?, onBack: () -> Unit, onAssign: (ClientData) -> Unit) {
+    val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm() }
+    val save = { f.submit(onAssign) }
     Page(bottom = {
         T("La tarjeta queda ligada solo a este cliente y empieza con saldo $0.00.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
-        GoldButton("Asignar tarjeta", { onAssign(first, last) }, enabled = ready, busy = busy)
+        GoldButton("Asignar tarjeta", save, busy = busy)
     }) {
         Header("Tarjeta nueva", onBack); Gap(8.dp)
         Panel(border = C.GoldLine) {
@@ -101,10 +103,44 @@ fun NewCardScreen(code: String, busy: Boolean, error: String?, onBack: () -> Uni
             T("No pertenece a ningún cliente.", 14, C.Muted)
         }
         Gap(26.dp); H("¿A quién se la asignas?", 20); Gap(18.dp)
-        Field("Nombre", first, { first = it }, caps = KeyboardCapitalization.Words); Gap(16.dp)
-        Field("Apellidos", last, { last = it }, caps = KeyboardCapitalization.Words, ime = ImeAction.Done, onDone = { if (ready && !busy) onAssign(first, last) })
+        ClientFields(f)
         ErrorLine(error)
     }
+}
+
+data class ClientData(val first: String, val last: String, val phone: String = "", val whatsapp: String = "")
+
+class ClientForm(first: String = "", last: String = "", phone: String = "", whatsapp: String = "", same: Boolean = false, tried: Boolean = false) {
+    var first by mutableStateOf(first); var last by mutableStateOf(last)
+    var phone by mutableStateOf(phone); var whatsapp by mutableStateOf(whatsapp)
+    /** WhatsApp usa el mismo numero que el telefono. */
+    var same by mutableStateOf(same)
+    var tried by mutableStateOf(tried)
+    val firstError get() = Check.name(first, "el nombre")
+    val lastError get() = Check.name(last, "los apellidos")
+    val phoneError get() = Check.phone(phone) ?: if (same && phone.isBlank()) "Escribe el teléfono o desmarca la casilla" else null
+    val whatsappError get() = if (same) null else Check.phone(whatsapp)
+    val data get() = ClientData(Check.tidy(first), Check.tidy(last), Check.digits(phone), Check.digits(if (same) phone else whatsapp))
+
+    fun submit(save: (ClientData) -> Unit) {
+        tried = true
+        if (listOf(firstError, lastError, phoneError, whatsappError).all { it == null }) save(data)
+    }
+
+    companion object {
+        fun of(c: ClientRow) = ClientForm(c.firstName, c.lastName, c.phone, c.whatsapp, c.phone.isNotEmpty() && c.phone == c.whatsapp)
+        val Saver = listSaver<ClientForm, Any>({ listOf(it.first, it.last, it.phone, it.whatsapp, it.same, it.tried) },
+            { ClientForm(it[0] as String, it[1] as String, it[2] as String, it[3] as String, it[4] as Boolean, it[5] as Boolean) })
+    }
+}
+
+@Composable
+fun ClientFields(f: ClientForm) = Column {
+    Field("Nombre", f.first, { f.first = it }, caps = KeyboardCapitalization.Words, error = f.firstError, showError = f.tried); Gap(16.dp)
+    Field("Apellidos", f.last, { f.last = it }, caps = KeyboardCapitalization.Words, error = f.lastError, showError = f.tried); Gap(16.dp)
+    Field("Teléfono (opcional)", f.phone, { f.phone = it }, "Ej.: +53 5 1234567", keyboard = KeyboardType.Phone, ime = if (f.same) ImeAction.Done else ImeAction.Next, error = f.phoneError, showError = f.tried); Gap(6.dp)
+    CheckRow("WhatsApp es el mismo número", f.same) { f.same = it }
+    if (!f.same) { Gap(6.dp); Field("WhatsApp (opcional)", f.whatsapp, { f.whatsapp = it }, "Ej.: +53 5 1234567", keyboard = KeyboardType.Phone, ime = ImeAction.Done, error = f.whatsappError, showError = f.tried) }
 }
 
 @Composable
@@ -146,6 +182,13 @@ fun ClientScreen(c: ClientRow, lines: List<Line>, isMaster: Boolean, onBack: () 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GoldButton("Retirar", { go("amount/${c.id}/false") }, Modifier.weight(1f), Ic.Up, enabled = c.balance > 0)
             GhostButton("Asignar saldo", { go("amount/${c.id}/true") }, Modifier.weight(1f), Ic.Down)
+        }
+    }
+    if (c.phone.isNotEmpty() || c.whatsapp.isNotEmpty()) {
+        Gap(14.dp)
+        Panel(pad = 12.dp) {
+            if (c.phone == c.whatsapp) InfoRow("Teléfono y WhatsApp", c.phone)
+            else { if (c.phone.isNotEmpty()) InfoRow("Teléfono", c.phone); if (c.whatsapp.isNotEmpty()) InfoRow("WhatsApp", c.whatsapp) }
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {

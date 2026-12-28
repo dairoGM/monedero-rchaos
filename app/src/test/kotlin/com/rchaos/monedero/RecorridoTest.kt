@@ -12,6 +12,8 @@ import com.rchaos.monedero.data.*
 import com.rchaos.monedero.ui.AppRoot
 import com.rchaos.monedero.ui.AppViewModel
 import com.rchaos.monedero.ui.MonederoTheme
+import com.rchaos.monedero.ui.CardSound
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Recorre la app como un usuario, contra el servidor de prueba (MONEDERO_URL). */
+/** Recorre la app como un usuario, contra el servidor de prueba (MONEDERO_URL_2). */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,33 +41,43 @@ class RecorridoTest {
     private fun SemanticsNodeInteraction.performScrollToIfPossible() = apply { runCatching { performScrollTo() } }
     private fun code(c: String) { tap("Escribir el código a mano"); type("Código de la tarjeta", c); rule.onRoot().captureRoboImage(System.getProperty("monedero.shots") + "/22-codigo-a-mano.png"); tap("Continuar") }
 
+    private val heard = mutableListOf<CardSound>()
+
     @Test fun deLaPrimeraCuentaAlCambioDeTarjeta() {
-        val url = System.getProperty("monedero.url").orEmpty(); assumeTrue(url.isNotEmpty())
+        val url = System.getProperty("monedero.url2").orEmpty(); assumeTrue(url.isNotEmpty())
         (URL(url + "__reset").openConnection() as HttpURLConnection).run { requestMethod = "POST"; doOutput = true; outputStream.close(); responseCode }
         val app = ApplicationProvider.getApplicationContext<Application>()
         runCatching { WorkManager.initialize(app, Configuration.Builder().build()) }
         val session = SessionStore(app.getSharedPreferences("s", 0)); val api = Api(url, "x")
         val db = Room.inMemoryDatabaseBuilder(app, WalletDb::class.java).build()
-        val vm = AppViewModel(AuthRepository(api, session), WalletRepository(db, session), SyncManager(app, SyncEngine(api, db, session), session))
+        val vm = AppViewModel(AuthRepository(api, session), WalletRepository(db, session), SyncManager(app, SyncEngine(api, db, session), session), { heard += it })
+        fun heard(vararg s: CardSound) { assertEquals(s.toList(), heard); heard.clear() }
+        fun shot(n: String) = rule.onRoot().captureRoboImage(System.getProperty("monedero.shots") + "/$n.png")
         rule.setContent { MonederoTheme { AppRoot(vm) } }
 
         see("Crea la cuenta master")
+        tap("Crear cuenta y entrar"); see("Escribe el nombre y los apellidos"); see("Escribe la contraseña")
         type("Nombre y apellidos", "Lisandra Gómez"); type("Contraseña", "clave-master"); type("Repite la contraseña", "clave-master"); tap("Crear cuenta y entrar")
-        see("Hola, Lisandra"); tap("Leer tarjeta"); code("rc0001487k2m")
-        see("Tarjeta libre"); type("Nombre", "Yaneisy"); type("Apellidos", "Morales Peña"); tap("Asignar tarjeta")
-        see("Aún no tiene movimientos"); tap("Asignar saldo"); keys("1000"); tap("Asignar $1,000.00")
+        see("Hola, Lisandra"); see("En línea"); tap("Leer tarjeta"); code("rc0001487k2m")
+        see("Tarjeta libre"); heard(CardSound.Free)
+        type("Nombre", "Yaneisy3"); type("Teléfono (opcional)", "123"); tap("Asignar tarjeta")
+        see("Usa solo letras"); see("Escribe los apellidos"); see("entre 6 y 15"); shot("23-cliente-errores")
+        type("Nombre", "Yaneisy"); type("Apellidos", "Morales Peña"); type("Teléfono (opcional)", "+53 5367 6370"); tap("WhatsApp es el mismo número"); tap("Asignar tarjeta")
+        see("Teléfono y WhatsApp"); see("+5353676370"); see("Aún no tiene movimientos"); tap("Asignar saldo"); keys("1000"); tap("Asignar $1,000.00")
         see("Saldo asignado"); tap("Volver al cliente"); see("$1,000.00")
         tap("Retirar"); keys("2000"); see("Saldo insuficiente"); repeat(4) { icon("Borrar") }; keys("300.50"); tap("Retirar $300.50")
         see("Retiro registrado"); see("$699.50"); see("Sincronizado"); tap("Volver al cliente"); see("$699.50")
         tap("Ver historial"); see("Total retirado"); tap("Asignaciones"); see("+$1,000.00"); icon("Volver")
         icon("Editar cliente"); tap("Cambiar tarjeta"); code("RC-000200-ABCD"); see("deja de servir"); tap("Asignar")
         see("RC-000200-ABCD"); see("$699.50")
-        icon("Leer tarjeta"); code("RC-000148-7K2M"); see("Esta tarjeta ya no sirve"); tap("Ver ese cliente"); see("$699.50")
-        icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible")
+        icon("Leer tarjeta"); code("RC-000148-7K2M"); see("Esta tarjeta ya no sirve"); heard(CardSound.Free, CardSound.Foreign); tap("Ver ese cliente"); see("$699.50")
+        icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); heard(CardSound.Assigned)
         tap("Clientes"); see("1 cliente activo"); tap("Nuevo"); icon("Volver")
         tap("Usuarios"); see("Lisandra Gómez"); tap("Nuevo")
+        type("Nombre y apellidos", "Ernesto"); type("Usuario", "master"); type("Contraseña inicial", "corta"); tap("Crear usuario")
+        see("Escribe también los apellidos"); see("Ese usuario ya existe"); see("al menos 8 caracteres"); shot("24-usuario-errores")
         type("Nombre y apellidos", "Ernesto Ruiz"); type("Usuario", "ernesto"); type("Contraseña inicial", "clave-ernesto"); tap("Crear usuario"); see("Ernesto Ruiz")
-        tap("Sincronizar"); see("Todo al día"); tap("Inicio"); icon("Cerrar sesión")
+        tap("En línea"); see("Todo al día"); see("La sincronización es automática"); tap("Inicio"); icon("Cerrar sesión")
         see("Iniciar sesión"); type("Usuario", "ernesto"); type("Contraseña", "clave-ernesto"); tap("Entrar")
         see("Crea tu contraseña"); type("Contraseña actual", "clave-ernesto"); type("Contraseña nueva", "nueva-ernesto"); type("Repite la contraseña nueva", "nueva-ernesto"); tap("Guardar y continuar")
         see("Hola, Ernesto"); rule.onAllNodes(hasText("Usuarios")).assertCountEquals(0)

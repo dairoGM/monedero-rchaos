@@ -32,6 +32,54 @@ object CardCode {
     }
 }
 
+/** Validacion de formularios: devuelve el mensaje para la persona, o null si el dato vale. */
+object Check {
+    private val NAME = Regex("[\\p{L}\\p{M}][\\p{L}\\p{M} .'’-]*")
+    private val USERNAME = Regex("[a-z0-9._-]+")
+
+    fun tidy(s: String) = s.trim().replace(Regex("\\s+"), " ")
+
+    /** [what] va con articulo: "el nombre", "los apellidos". */
+    fun name(s: String, what: String): String? { val v = tidy(s); return when {
+        v.isEmpty() -> "Escribe $what"
+        !NAME.matches(v) -> "Usa solo letras, sin números ni símbolos"
+        v.count(Char::isLetter) < 2 -> "Escribe al menos 2 letras"
+        v.length > 80 -> "Máximo 80 caracteres"
+        else -> null
+    } }
+
+    fun fullName(s: String): String? =
+        name(s, "el nombre y los apellidos") ?: if (' ' !in tidy(s)) "Escribe también los apellidos" else null
+
+    fun username(s: String, taken: Collection<String> = emptyList()): String? { val v = s.trim().lowercase(Locale.ROOT); return when {
+        v.isEmpty() -> "Escribe el usuario"
+        !USERNAME.matches(v) -> "Usa letras sin acentos, números, punto o guion, sin espacios"
+        v.length < 3 -> "Escribe al menos 3 caracteres"
+        v.length > 40 -> "Máximo 40 caracteres"
+        v in taken -> "Ese usuario ya existe"
+        else -> null
+    } }
+
+    fun password(s: String): String? = when {
+        s.isEmpty() -> "Escribe la contraseña"
+        s.length < 8 -> "Debe tener al menos 8 caracteres. Tiene ${s.length}."
+        s.isBlank() -> "No puede ser solo espacios"
+        s.toByteArray().size > 72 -> "Es demasiado larga"
+        else -> null
+    }
+
+    /** Opcional: vacio vale. */
+    fun phone(s: String): String? { val v = digits(s); return when {
+        v.isEmpty() && s.isBlank() -> null
+        !Regex("\\+?[0-9]+").matches(v) -> "Usa solo números. Puede empezar por +"
+        v.count(Char::isDigit) !in 6..15 -> "Debe tener entre 6 y 15 números"
+        else -> null
+    } }
+
+    /** Quita espacios, guiones y parentesis. */
+    fun digits(s: String) = s.filterNot { it.isWhitespace() || it in "-().\u00A0" }
+}
+
 /** El dinero se maneja siempre en centavos enteros. */
 object Money {
     const val MAX_CENTS = 99_999_999_99L

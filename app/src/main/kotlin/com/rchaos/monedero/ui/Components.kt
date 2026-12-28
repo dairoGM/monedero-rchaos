@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -148,22 +150,26 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun Field(
     label: String, value: String, onChange: (String) -> Unit, placeholder: String = "", hint: String? = null, password: Boolean = false,
-    caps: KeyboardCapitalization = KeyboardCapitalization.None, ime: ImeAction = ImeAction.Next, onDone: () -> Unit = {}, showLabel: Boolean = true, icon: Ic? = null
+    caps: KeyboardCapitalization = KeyboardCapitalization.None, ime: ImeAction = ImeAction.Next, onDone: () -> Unit = {}, showLabel: Boolean = true, icon: Ic? = null,
+    keyboard: KeyboardType = KeyboardType.Text, error: String? = null, showError: Boolean = false
 ) {
+    // El error aparece al salir del campo o al intentar guardar, no mientras se escribe por primera vez.
+    var touched by rememberSaveable { mutableStateOf(false) }
+    val wrong = error != null && (showError || touched)
     var visible by rememberSaveable { mutableStateOf(false) }
     var focused by rememberSaveable { mutableStateOf(false) }
     Column {
         if (showLabel) { T(label, 14, C.Muted); Gap(8.dp) }
         BasicTextField(
-            value, onChange, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
+            value, onChange, Modifier.fillMaxWidth().onFocusChanged { if (focused && !it.isFocused) touched = true; focused = it.isFocused }.semantics { contentDescription = label; if (wrong) error(error.orEmpty()) },
             singleLine = true, textStyle = TextStyle(C.Text, 16.sp, W5, fontFamily = Montserrat), cursorBrush = SolidColor(C.Gold),
             visualTransformation = if (password && !visible) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(caps, autoCorrectEnabled = false, keyboardType = if (password) KeyboardType.Password else KeyboardType.Text, imeAction = ime),
+            keyboardOptions = KeyboardOptions(caps, autoCorrectEnabled = false, keyboardType = if (password) KeyboardType.Password else keyboard, imeAction = ime),
             keyboardActions = KeyboardActions(onDone = { onDone() }, onGo = { onDone() }),
             decorationBox = { inner ->
                 Row(
                     Modifier.height(54.dp).clip(RoundedCornerShape(14.dp)).background(C.Surface)
-                        .border(1.dp, if (focused) C.Gold else C.Line, RoundedCornerShape(14.dp)).padding(start = 16.dp, end = if (password) 3.dp else 16.dp),
+                        .border(1.dp, if (wrong) C.Out else if (focused) C.Gold else C.Line, RoundedCornerShape(14.dp)).padding(start = 16.dp, end = if (password) 3.dp else 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (icon != null) { Icn(icon, C.Muted, 20.dp); Spacer(Modifier.width(12.dp)) }
@@ -172,8 +178,26 @@ fun Field(
                 }
             }
         )
-        if (hint != null) { Gap(8.dp); T(hint, 13, C.Muted) }
+        if (wrong) { Gap(8.dp); T(error.orEmpty(), 13, C.Out, W6) }
+        else if (hint != null) { Gap(8.dp); T(hint, 13, C.Muted) }
     }
+}
+
+/** Casilla con texto; toda la fila se puede tocar. */
+@Composable
+fun CheckRow(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).toggleable(on, role = Role.Checkbox, onValueChange = onChange),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically
+) {
+    Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).then(if (on) Modifier.background(C.GoldBrush) else Modifier.border(1.5.dp, C.LineStrong, RoundedCornerShape(7.dp))), Alignment.Center) { if (on) Icn(Ic.Check, C.OnGold, 17.dp) }
+    T(text, 15, modifier = Modifier.weight(1f))
+}
+
+/** Estado de la conexion, siempre a la vista. */
+@Composable
+fun NetStatus(online: Boolean) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val color = if (online) C.In else C.Out
+    Box(Modifier.size(8.dp).clip(CircleShape).background(color)); T(if (online) "En línea" else "Sin conexión", 13, color, W6)
 }
 
 @Composable
@@ -288,12 +312,12 @@ fun Keypad(keyHeight: Dp, onKey: (Char) -> Unit) = Column(verticalArrangement = 
 }
 
 @Composable
-fun BottomBar(current: String, isMaster: Boolean, badge: Int, go: (String) -> Unit) = Box(Modifier.fillMaxWidth()) {
+fun BottomBar(current: String, isMaster: Boolean, badge: Int, online: Boolean, go: (String) -> Unit) = Box(Modifier.fillMaxWidth()) {
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF121316))) {
         HorizontalDivider(color = C.Line)
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(72.dp).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            @Composable fun RowScope.tab(route: String, ic: Ic, label: String, n: Int = 0, w: Float = 1f) {
-                val color = if (current == route) C.Gold else C.Muted
+            @Composable fun RowScope.tab(route: String, ic: Ic, label: String, n: Int = 0, w: Float = 1f, tint: Color? = null) {
+                val color = tint ?: if (current == route) C.Gold else C.Muted
                 Box(Modifier.weight(w).height(60.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { go(route) }, Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) { Icn(ic, color); Gap(4.dp); T(label, 12, color, if (current == route) W7 else W5, lines = 1) }
                     if (n > 0) Box(Modifier.align(Alignment.TopCenter).offset(x = 15.dp, y = 2.dp).clip(CircleShape).background(C.Gold).padding(horizontal = 6.dp)) { T(if (n > 99) "99+" else "$n", 11, C.OnGold, W7) }
@@ -302,7 +326,7 @@ fun BottomBar(current: String, isMaster: Boolean, badge: Int, go: (String) -> Un
             tab("home", Ic.Home, "Inicio"); tab("clients", Ic.People, "Clientes")
             Spacer(Modifier.width(66.dp))
             if (isMaster) tab("users", Ic.Shield, "Usuarios")
-            tab("sync", Ic.Sync, "Sincronizar", badge, if (isMaster) 1f else 2f)
+            tab("sync", if (online) Ic.Online else Ic.Offline, if (online) "En línea" else "Sin red", badge, if (isMaster) 1f else 2f, if (online) C.In else C.Out)
         }
     }
     Box(

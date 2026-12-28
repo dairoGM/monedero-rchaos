@@ -27,8 +27,8 @@ android {
         applicationId = "com.rchaos.monedero"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         buildConfigField("String", "SUPABASE_URL", "\"${supabase.getProperty("url")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${supabase.getProperty("key")}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -66,6 +66,8 @@ android {
             it.maxParallelForks = 2
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("monedero.url", System.getenv("MONEDERO_URL") ?: "")
+            // Servidor propio para el recorrido: asi corre a la vez que las pruebas de sincronizacion.
+            it.systemProperty("monedero.url2", System.getenv("MONEDERO_URL_2") ?: "")
             it.systemProperty("roborazzi.test.record", "true")
             it.systemProperty("monedero.shots", rootProject.file("capturas").absolutePath)
         }

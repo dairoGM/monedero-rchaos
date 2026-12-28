@@ -5,6 +5,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.rchaos.monedero.data.*
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -110,7 +114,7 @@ class SincronizacionTest {
         val (a, b) = pair()
         val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); a.wallet.addMovement(id, true, 100_00, ""); a.engine.sync(); b.engine.sync()
         rejects("master") { b.wallet.assignCard(id, "RC-000002-BBBB") }
-        rejects("master") { b.wallet.updateClient(id, "X", "Y", true) }
+        rejects("master") { b.wallet.updateClient(id, "Xenia", "Yera", true) }
         a.wallet.assignCard(id, "RC-000002-BBBB"); a.wallet.updateClient(id, "Ana María", "Ruiz", true)
         a.engine.sync(); b.engine.sync()
         assertTrue(b.wallet.lookup("RC-000001-AAAA") is CardLookup.Retired)
@@ -150,9 +154,70 @@ class SincronizacionTest {
         rejects("incorrectos") { a.auth.login("master", "otra-cosa") }
     }
 
+    @Test fun dosRetirosALaVezConConexionSoloPasaUno() = runBlocking {
+        val (a, b) = pair()
+        val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); a.wallet.addMovement(id, true, 50_00, ""); a.engine.sync(); b.engine.sync()
+        // Los dos telefonos ven 50 y aceptan el retiro antes de que ninguno llegue al servidor.
+        val ra = a.wallet.addMovement(id, false, 50_00, "", strict = true); val rb = b.wallet.addMovement(id, false, 50_00, "", strict = true)
+        listOf(a, b).map { p -> async(Dispatchers.IO) { p.engine.sync() } }.awaitAll()
+        val errors = listOf(a to ra, b to rb).map { (p, r) -> try { p.wallet.settle(r); null } catch (e: AppError.Rejected) { e.message } }
+        assertEquals(1, errors.count { it == null })
+        assertEquals("No se cobró: otro teléfono acaba de usar ese saldo. Disponible: $0.00", errors.single { it != null })
+        for (p in listOf(a, b)) { p.engine.sync(); assertEquals(0L, p.balance(id)); assertEquals(2, p.wallet.movements(id).first().size); assertTrue(p.outbox().isEmpty()) }
+    }
+
+    @Test fun siSeCortaDuranteElRetiroQuedaComoSinConexion() = runBlocking {
+        val (a, b) = pair()
+        val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); a.wallet.addMovement(id, true, 50_00, ""); a.engine.sync(); b.engine.sync()
+        val r = a.wallet.addMovement(id, false, 50_00, "", strict = true)
+        rejects("servidor") { a.offline.sync() }; a.wallet.settle(r)
+        b.wallet.addMovement(id, false, 50_00, ""); b.engine.sync()
+        a.engine.sync(); b.engine.sync()
+        assertTrue(a.outbox().isEmpty()); assertEquals(-50_00, a.balance(id)); assertEquals(-50_00, b.balance(id))
+    }
+
+    @Test fun telefonoYWhatsappLleganAlOtroTelefono() = runBlocking {
+        val (a, b) = pair()
+        val id = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA", "+53 5367-6370", ""); a.engine.sync(); b.engine.sync()
+        b.db.dao().clientNow(id)!!.let { assertEquals("+5353676370", it.phone); assertEquals("", it.whatsapp) }
+        a.wallet.updateClient(id, "Ana", "Ruiz", true, "", "53676370"); a.engine.sync(); b.engine.sync()
+        b.db.dao().clientNow(id)!!.let { assertEquals("", it.phone); assertEquals("53676370", it.whatsapp) }
+        rejects("entre 6 y 15") { a.wallet.updateClient(id, "Ana", "Ruiz", true, "123", "") }
+        a.db.dao().putClients(listOf(ClientEntity("viejo", "Ana 2", "R", true, 1))); a.wallet.updateClient("viejo", "Ana 2", "R", false)
+        assertFalse(a.db.dao().clientNow("viejo")!!.active)
+        rejects("solo letras") { a.wallet.createClient("An4", "Ruiz", "RC-000002-BBBB") }
+    }
+
+    @Test fun actualizarDesdeLaVersion1ConservaLosDatos() = runBlocking {
+        val file = ctx.getDatabasePath("vieja.db").apply { parentFile!!.mkdirs(); delete() }
+        val schema = JsonParser.parseString(java.io.File("schemas/com.rchaos.monedero.data.WalletDb/1.json").readText()).asJsonObject["database"].asJsonObject
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { d ->
+            schema["entities"].asJsonArray.map { it.asJsonObject }.forEach { e ->
+                val t = e["tableName"].asString
+                d.execSQL(e["createSql"].asString.replace("\${TABLE_NAME}", t))
+                e["indices"]?.asJsonArray?.forEach { d.execSQL(it.asJsonObject["createSql"].asString.replace("\${TABLE_NAME}", t)) }
+            }
+            schema["setupQueries"].asJsonArray.forEach { d.execSQL(it.asString) }
+            d.execSQL("INSERT INTO clients VALUES ('1', 'Ana', 'Ruiz', 1, 5)"); d.execSQL("INSERT INTO movements VALUES ('m', '1', NULL, 1, 7500, '', 5, 'Ana', 1)")
+            d.version = 1
+        }
+        val db = Room.databaseBuilder(ctx, WalletDb::class.java, "vieja.db").build()
+        db.dao().clientNow("1")!!.let { assertEquals("Ana Ruiz", it.name); assertEquals(75_00, it.balance); assertEquals("", it.phone) }
+        db.close()
+    }
+
+    @Test fun validacionDeFormularios() {
+        assertNull(Check.name(" María José ", "el nombre")); assertNull(Check.name("O'Farrill-Peña", "los apellidos")); assertEquals("Escribe el nombre", Check.name("  ", "el nombre"))
+        for (x in listOf("Ana3", "@na", "-Ana", "😀😀")) assertTrue(x, Check.name(x, "el nombre")!!.contains("solo letras")); assertTrue(Check.name("A", "el nombre")!!.contains("2 letras"))
+        assertNull(Check.fullName("Ernesto Ruiz")); assertTrue(Check.fullName("Ernesto ")!!.contains("apellidos"))
+        assertNull(Check.username("Ernesto.r")); assertTrue(Check.username("er")!!.contains("3")); assertTrue(Check.username("peña")!!.contains("acentos")); assertTrue(Check.username("Master", listOf("master"))!!.contains("ya existe"))
+        assertNull(Check.password("clave-123")); assertTrue(Check.password("corta")!!.contains("Tiene 5")); assertNotNull(Check.password("        ")); assertNotNull(Check.password("ñ".repeat(37)))
+        assertNull(Check.phone("")); assertNull(Check.phone("+53 (5) 367-6370")); for (x in listOf("12345", "+", "5367a370", "53+676370", "1".repeat(16), "--")) assertNotNull(x, Check.phone(x))
+    }
+
     @Test fun descargaPorPaginas() = runBlocking {
         val (a, b) = pair(page = 7)
-        repeat(12) { i -> val id = a.wallet.createClient("C$i", "X", "RC-%06d-AAAA".format(i)); repeat(4) { a.wallet.addMovement(id, true, 1_00, "") } }
+        repeat(12) { i -> val id = a.wallet.createClient("Cliente", "Prueba", "RC-%06d-AAAA".format(i)); repeat(4) { a.wallet.addMovement(id, true, 1_00, "") } }
         a.engine.sync(); b.engine.sync()
         val rows = b.wallet.clients.first()
         assertEquals(12, rows.size); assertTrue(rows.all { it.balance == 4_00L && it.cardCode != null })

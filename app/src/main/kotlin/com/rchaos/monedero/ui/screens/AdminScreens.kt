@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.rchaos.monedero.R
+import com.rchaos.monedero.data.Check
 import com.rchaos.monedero.data.ClientRow
 import com.rchaos.monedero.data.Money
 import com.rchaos.monedero.data.Op
@@ -88,14 +89,13 @@ fun ClientsScreen(clients: List<ClientRow>, go: (String) -> Unit) {
 }
 
 @Composable
-fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (String, String, Boolean) -> Unit, onChangeCard: () -> Unit) {
-    var first by rememberSaveable { mutableStateOf(c.firstName) }
-    var last by rememberSaveable { mutableStateOf(c.lastName) }
+fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (ClientData, Boolean) -> Unit, onChangeCard: () -> Unit) {
+    val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm.of(c) }
+    val saved = ClientData(c.firstName, c.lastName, c.phone, c.whatsapp)
     var ask by remember { mutableStateOf(false) }
-    Page(bottom = { GoldButton("Guardar cambios", { onSave(first, last, c.active) }, enabled = first.isNotBlank() && last.isNotBlank() && (first != c.firstName || last != c.lastName), busy = busy) }) {
+    Page(bottom = { GoldButton("Guardar cambios", { f.submit { onSave(it, c.active) } }, enabled = f.data != saved, busy = busy) }) {
         Header("Editar cliente", onBack); Gap(10.dp)
-        Field("Nombre", first, { first = it }, caps = KeyboardCapitalization.Words); Gap(16.dp)
-        Field("Apellidos", last, { last = it }, caps = KeyboardCapitalization.Words, ime = ImeAction.Done)
+        ClientFields(f)
         ErrorLine(error); Gap(24.dp); H("Tarjeta", 16); Gap(12.dp)
         Panel {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,9 +107,9 @@ fun EditClientScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> 
         }
         Gap(12.dp)
         if (c.active) GhostButton("Desactivar cliente", { ask = true }, icon = Ic.Ban, color = C.Out, border = androidx.compose.ui.graphics.Color.Transparent, enabled = !busy)
-        else GhostButton("Reactivar cliente", { onSave(c.firstName, c.lastName, true) }, icon = Ic.Check, color = C.In, enabled = !busy)
+        else GhostButton("Reactivar cliente", { onSave(saved, true) }, icon = Ic.Check, color = C.In, enabled = !busy)
     }
-    if (ask) Confirm("¿Desactivar a ${c.name}?", "No podrá usar su tarjeta. Conserva su saldo de ${Money.show(c.balance)} y su historial, y puedes reactivarlo cuando quieras.", "Desactivar", { ask = false; onSave(c.firstName, c.lastName, false) }, { ask = false })
+    if (ask) Confirm("¿Desactivar a ${c.name}?", "No podrá usar su tarjeta. Conserva su saldo de ${Money.show(c.balance)} y su historial, y puedes reactivarlo cuando quieras.", "Desactivar", { ask = false; onSave(saved, false) }, { ask = false })
 }
 
 data class UsersState(val list: List<UserDto>? = null, val error: String? = null)
@@ -142,22 +142,24 @@ private fun RoleOption(name: String, text: String, on: Boolean, onClick: () -> U
 ) { Column(Modifier.weight(1f)) { T(name, 15, if (on) C.Gold else C.Text, W6); T(text, 13, C.Muted) }; if (on) Icn(Ic.Check, C.Gold, 20.dp) }
 
 @Composable
-fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (String, String, String, Boolean, String) -> Unit) {
+fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, onBack: () -> Unit, taken: List<String> = emptyList(), onSave: (String, String, String, Boolean, String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(u?.name ?: "") }
     var user by rememberSaveable { mutableStateOf(u?.username ?: "") }
     var pass by remember { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf(u?.role ?: "operator") }
-    val ready = name.isNotBlank() && user.length >= 3 && (pass.length >= 8 || (u != null && pass.isEmpty()))
+    var tried by rememberSaveable { mutableStateOf(false) }
+    val nameError = Check.fullName(name); val userError = Check.username(user, taken); val passError = if (u != null && pass.isEmpty()) null else Check.password(pass)
+    val save = { tried = true; if (nameError == null && userError == null && passError == null) onSave(name, user, role, u?.active ?: true, pass) }
     Page(bottom = {
         T("Guardar usuarios necesita conexión.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
-        GoldButton(if (u == null) "Crear usuario" else "Guardar cambios", { onSave(name, user, role, u?.active ?: true, pass) }, enabled = ready, busy = busy)
+        GoldButton(if (u == null) "Crear usuario" else "Guardar cambios", save, busy = busy)
     }) {
         Header(if (u == null) "Nuevo usuario" else "Editar usuario", onBack); Gap(10.dp)
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Field("Nombre y apellidos", name, { name = it }, caps = KeyboardCapitalization.Words)
-            Field("Usuario", user, { user = it.trim().lowercase() }, "Sin espacios ni acentos")
+            Field("Nombre y apellidos", name, { name = it }, caps = KeyboardCapitalization.Words, error = nameError, showError = tried)
+            Field("Usuario", user, { user = it.trim().lowercase() }, "Sin espacios ni acentos", error = userError, showError = tried)
             Field(
-                if (u == null) "Contraseña inicial" else "Contraseña nueva (opcional)", pass, { pass = it }, password = true, ime = ImeAction.Done,
+                if (u == null) "Contraseña inicial" else "Contraseña nueva (opcional)", pass, { pass = it }, password = true, ime = ImeAction.Done, error = passError, showError = tried,
                 hint = if (u == null) "Mínimo 8 caracteres. La cambia al entrar por primera vez." else if (isMe) "Déjala vacía para no cambiarla." else "Déjala vacía para no cambiarla. Si la cambias, se cierran sus sesiones."
             )
         }
@@ -176,9 +178,9 @@ fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, on
 }
 
 @Composable
-fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onSync: () -> Unit, onDismiss: (String) -> Unit) = Page(inBar = true) {
+fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onDismiss: (String) -> Unit) = Page(inBar = true) {
     val waiting = outbox.filter { it.error == null }; val bad = outbox.filter { it.error != null }
-    H("Sincronizar", 25, Modifier.padding(top = 8.dp)); Gap(18.dp)
+    H("Conexión", 25, Modifier.padding(top = 8.dp)); Gap(18.dp)
     val (title, text) = when {
         s.syncing -> "Sincronizando" to "Enviando y recibiendo los últimos cambios."
         !s.online -> "Sin conexión" to "Puedes seguir trabajando. Los cambios se envían solos cuando vuelva la conexión."
@@ -213,5 +215,5 @@ fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onSync: ()
             HorizontalDivider(color = C.Line)
         }
     }
-    Gap(24.dp); GhostButton("Sincronizar ahora", onSync, icon = Ic.Sync, enabled = !s.syncing)
+    Gap(20.dp); T("La sincronización es automática: al hacer un cambio, al volver la conexión y cada minuto.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
 }

@@ -70,7 +70,7 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
             if (r.ok) {
                 if (op.type == Op.MOVEMENT) dao.setMovementStatus(op.ref, MovementStatus.SYNCED)
                 dao.dequeue(op.opId)
-            } else {
+            } else if (dao.payload(op.opId) == op.payload) { // Si cambio mientras se enviaba, se vuelve a enviar.
                 dao.reject(op.opId, r.error ?: "Rechazado por el servidor")
                 when (op.type) {
                     Op.MOVEMENT -> dao.setMovementStatus(op.ref, MovementStatus.REJECTED)
@@ -83,7 +83,7 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
         val dirtyClients = waiting.filter { it.type == Op.CLIENT_CREATE || it.type == Op.CLIENT_UPDATE }.map { it.clientId }.toSet()
         val dirtyCards = waiting.filter { it.type == Op.CARD_ASSIGN }.map { it.clientId }.toSet()
 
-        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt) })
+        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt, it.phone.orEmpty(), it.whatsapp.orEmpty()) })
         res.cards.sortedBy { it.active }.forEach { c ->
             // Un cambio de tarjeta aun sin enviar manda sobre la tarjeta que conoce el servidor.
             val active = c.active && c.clientId !in dirtyCards

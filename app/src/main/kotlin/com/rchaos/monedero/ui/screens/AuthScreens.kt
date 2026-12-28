@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rchaos.monedero.R
+import com.rchaos.monedero.data.Check
 import com.rchaos.monedero.ui.*
 
 @Composable
@@ -75,18 +76,20 @@ fun RegisterScreen(busy: Boolean, error: String?, onRegister: (String, String, S
     var user by rememberSaveable { mutableStateOf("master") }
     var pass by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
-    val differ = again.isNotEmpty() && again != pass
+    var tried by rememberSaveable { mutableStateOf(false) }
+    val nameError = Check.fullName(name); val userError = Check.username(user); val passError = Check.password(pass)
+    val againError = if (again != pass) "Las contraseñas no coinciden" else null
     Page(bottom = {
-        GoldButton("Crear cuenta y entrar", { onRegister(name, user, pass) }, enabled = name.isNotBlank() && user.length >= 3 && pass.length >= 8 && again == pass, busy = busy)
+        GoldButton("Crear cuenta y entrar", { tried = true; if (listOf(nameError, userError, passError, againError).all { it == null }) onRegister(name, user, pass) }, busy = busy)
     }) {
         Gap(16.dp); Image(painterResource(R.drawable.logo), "RCHAO’S", Modifier.width(84.dp)); Gap(14.dp)
         H("Crea la cuenta master", 27); Gap(10.dp)
         T("Solo aparece la primera vez. Esta cuenta administra a los demás usuarios.", 15, C.Muted); Gap(26.dp)
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Field("Nombre y apellidos", name, { name = it }, "Nombre del propietario", caps = KeyboardCapitalization.Words)
-            Field("Usuario", user, { user = it.trim() })
-            Field("Contraseña", pass, { pass = it }, hint = "Mínimo 8 caracteres", password = true)
-            Field("Repite la contraseña", again, { again = it }, hint = if (differ) "Las contraseñas no coinciden" else null, password = true, ime = ImeAction.Done)
+            Field("Nombre y apellidos", name, { name = it }, "Nombre del propietario", caps = KeyboardCapitalization.Words, error = nameError, showError = tried)
+            Field("Usuario", user, { user = it.trim() }, error = userError, showError = tried)
+            Field("Contraseña", pass, { pass = it }, hint = "Mínimo 8 caracteres", password = true, error = passError, showError = tried)
+            Field("Repite la contraseña", again, { again = it }, password = true, ime = ImeAction.Done, error = againError, showError = tried)
         }
         ErrorLine(error)
     }

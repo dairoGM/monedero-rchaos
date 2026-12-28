@@ -1,5 +1,7 @@
 package com.rchaos.monedero.data
 
+import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -12,7 +14,10 @@ import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "clients")
-data class ClientEntity(@PrimaryKey val id: String, val firstName: String, val lastName: String, val active: Boolean, val createdAt: Long)
+data class ClientEntity(
+    @PrimaryKey val id: String, val firstName: String, val lastName: String, val active: Boolean, val createdAt: Long,
+    @ColumnInfo(defaultValue = "") val phone: String = "", @ColumnInfo(defaultValue = "") val whatsapp: String = ""
+)
 
 @Entity(tableName = "cards", indices = [Index("clientId")])
 data class CardEntity(@PrimaryKey val code: String, val clientId: String, val active: Boolean, val assignedAt: Long)
@@ -38,7 +43,7 @@ data class MetaEntity(@PrimaryKey val key: String, val value: Long)
 
 data class ClientRow(
     val id: String, val firstName: String, val lastName: String, val active: Boolean, val createdAt: Long,
-    val cardCode: String?, val cardAt: Long?, val balance: Long
+    val cardCode: String?, val cardAt: Long?, val balance: Long, val phone: String = "", val whatsapp: String = ""
 ) {
     val name get() = "$firstName $lastName"
 }
@@ -46,7 +51,7 @@ data class ClientRow(
 data class RecentRow(val id: String, val clientId: String, val name: String, val isIn: Boolean, val cents: Long, val at: Long, val status: Int)
 data class DayTotals(val totalIn: Long, val totalOut: Long)
 
-private const val CLIENT_ROW = """SELECT c.id, c.firstName, c.lastName, c.active, c.createdAt, k.code AS cardCode, k.assignedAt AS cardAt,
+private const val CLIENT_ROW = """SELECT c.id, c.firstName, c.lastName, c.active, c.createdAt, c.phone, c.whatsapp, k.code AS cardCode, k.assignedAt AS cardAt,
     COALESCE((SELECT SUM(CASE WHEN m.isIn THEN m.cents ELSE -m.cents END) FROM movements m WHERE m.clientId = c.id AND m.status < 2), 0) AS balance
     FROM clients c LEFT JOIN cards k ON k.clientId = c.id AND k.active = 1"""
 
@@ -71,19 +76,24 @@ interface WalletDao {
     @Query("UPDATE cards SET active = 0 WHERE clientId = :clientId AND code <> :except") suspend fun retireCards(clientId: String, except: String)
     @Query("DELETE FROM cards WHERE code = :code AND clientId = :clientId") suspend fun dropCard(code: String, clientId: String)
     @Query("UPDATE movements SET status = :status WHERE id = :id") suspend fun setMovementStatus(id: String, status: Int)
+    @Query("DELETE FROM movements WHERE id = :id") suspend fun dropMovement(id: String)
 
     @Insert suspend fun enqueue(x: OutboxEntity)
     @Query("SELECT * FROM outbox ORDER BY seq") fun outbox(): Flow<List<OutboxEntity>>
     @Query("SELECT * FROM outbox WHERE error IS NULL ORDER BY seq") suspend fun pending(): List<OutboxEntity>
     @Query("DELETE FROM outbox WHERE opId = :opId") suspend fun dequeue(opId: String)
     @Query("UPDATE outbox SET error = :error WHERE opId = :opId") suspend fun reject(opId: String, error: String)
+    @Query("SELECT * FROM outbox WHERE ref = :ref") suspend fun queued(ref: String): OutboxEntity?
+    @Query("SELECT payload FROM outbox WHERE opId = :opId") suspend fun payload(opId: String): String?
+    @Query("UPDATE outbox SET payload = :payload WHERE opId = :opId") suspend fun setPayload(opId: String, payload: String)
 
     @Query("SELECT value FROM meta WHERE `key` = :key") suspend fun meta(key: String): Long?
     @Query("SELECT value FROM meta WHERE `key` = :key") fun metaFlow(key: String): Flow<Long?>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeta(x: MetaEntity)
 }
 
-@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 1)
+@Database(entities = [ClientEntity::class, CardEntity::class, MovementEntity::class, OutboxEntity::class, MetaEntity::class], version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)])
 abstract class WalletDb : RoomDatabase() {
     abstract fun dao(): WalletDao
 }
