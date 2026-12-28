@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
@@ -162,7 +164,8 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 fun Field(
     label: String, value: String, onChange: (String) -> Unit, placeholder: String = "", hint: String? = null, password: Boolean = false,
     caps: KeyboardCapitalization = KeyboardCapitalization.None, ime: ImeAction = ImeAction.Next, onDone: () -> Unit = {}, showLabel: Boolean = true, icon: Ic? = null,
-    keyboard: KeyboardType = KeyboardType.Text, error: String? = null, showError: Boolean = false, unit: String? = null
+    keyboard: KeyboardType = KeyboardType.Text, error: String? = null, showError: Boolean = false, unit: String? = null,
+    action: Triple<Ic, String, String>? = null, onAction: () -> Unit = {}
 ) {
     // El error aparece al salir del campo o al intentar guardar, no mientras se escribe por primera vez.
     var touched by rememberSaveable { mutableStateOf(false) }
@@ -180,12 +183,20 @@ fun Field(
             decorationBox = { inner ->
                 Row(
                     Modifier.height(54.dp).clip(RoundedCornerShape(14.dp)).background(C.Surface)
-                        .border(1.dp, if (wrong) C.Out else if (focused) C.Gold else C.Line, RoundedCornerShape(14.dp)).padding(start = 16.dp, end = if (password) 3.dp else 16.dp),
+                        .border(1.dp, if (wrong) C.Out else if (focused) C.Gold else C.Line, RoundedCornerShape(14.dp)).padding(start = 16.dp, end = if (action != null) 0.dp else if (password) 3.dp else 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (icon != null) { Icn(icon, C.Muted, 20.dp); Spacer(Modifier.width(12.dp)) }
                     Box(Modifier.weight(1f)) { if (value.isEmpty()) T(placeholder, 16, C.Muted, lines = 1); inner() }
                     if (unit != null) T(unit, 14, C.Muted, W6)
+                    // Accion dentro del campo: icono, texto corto y descripcion completa para el lector de pantalla.
+                    if (action != null) {
+                        Box(Modifier.width(1.dp).height(26.dp).background(C.LineStrong))
+                        Row(
+                            Modifier.fillMaxHeight().clickable(role = Role.Button, onClick = onAction).padding(horizontal = 16.dp).clearAndSetSemantics { contentDescription = action.third },
+                            Arrangement.spacedBy(8.dp), Alignment.CenterVertically
+                        ) { Icn(action.first, C.Gold, 18.dp); T(action.second, 14, C.Gold, W6) }
+                    }
                     if (password) IconBtn(Ic.Eye, if (visible) "Ocultar contraseña" else "Mostrar contraseña", { visible = !visible }, tint = if (visible) C.Gold else C.Muted)
                 }
             }

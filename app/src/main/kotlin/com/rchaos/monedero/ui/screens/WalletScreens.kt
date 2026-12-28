@@ -174,8 +174,8 @@ class ClientForm(first: String = "", last: String = "", phone: String = "", what
 
 @Composable
 fun PinField(f: ClientForm) {
-    Field("PIN", f.pin, { v -> f.pin = v.filter { it in '0'..'9' }.take(4) }, "4 números", keyboard = KeyboardType.Number, error = f.pinError, showError = f.tried || f.pin.length == 4); Gap(8.dp)
-    Chip(if (f.pin.isEmpty()) "Generar PIN" else "Generar otro PIN", false) { f.pin = Check.newPin(f.taken + f.pin) }
+    Field("PIN", f.pin, { v -> f.pin = v.filter { it in '0'..'9' }.take(4) }, "4 números", keyboard = KeyboardType.Number, error = f.pinError, showError = f.tried || f.pin.length == 4,
+        action = Triple(Ic.Sync, "Generar", if (f.pin.isEmpty()) "Generar PIN" else "Generar otro PIN"), onAction = { f.pin = Check.newPin(f.taken + f.pin) })
 }
 
 @Composable

@@ -36,6 +36,7 @@ class RecorridoTest {
 
     private fun wait(m: SemanticsMatcher) = rule.waitUntil(20_000) { rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
     private fun see(text: String) = wait(hasText(text, substring = true))
+    private fun gone(text: String) = rule.waitUntil(20_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty() }
     private fun tap(text: String) { val m = hasText(text) and hasClickAction() and isEnabled(); wait(m); rule.onAllNodes(m).onLast().performScrollToIfPossible().performClick() }
     private fun icon(d: String) { val m = hasContentDescription(d); wait(m); rule.onAllNodes(m, useUnmergedTree = true).onFirst().performScrollToIfPossible().performClick() }
     private fun type(field: String, text: String) { val m = hasContentDescription(field) and hasSetTextAction(); wait(m); rule.onNode(m).performTextReplacement(text) }
@@ -79,7 +80,7 @@ class RecorridoTest {
         icon("Leer tarjeta"); code("RC-000148-7K2M"); see("Esta tarjeta ya no sirve"); heard(CardSound.Free, CardSound.Foreign); tap("Ver ese cliente"); see("63,824.50")
         icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); heard(CardSound.Assigned)
         tap("Clientes"); see("1 cliente activo"); tap("Nuevo"); icon("Volver")
-        icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); type("Nombre", "Osmany"); type("Apellidos", "Rivero"); type("PIN", "9135"); see("ya lo tiene otro cliente"); tap("Generar otro PIN"); type("Tasa de cambio", "950"); tap("Asignar tarjeta")
+        icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); type("Nombre", "Osmany"); type("Apellidos", "Rivero"); type("PIN", "9135"); see("ya lo tiene otro cliente"); shot("32-pin-repetido"); icon("Generar otro PIN"); gone("ya lo tiene otro cliente"); type("Tasa de cambio", "950"); tap("Asignar tarjeta")
         see("Osmany Rivero"); icon("Editar cliente"); tap("Eliminar cliente"); see("45,125.00 CUP de saldo, que se pierden"); see("RC-000400-ABCD queda libre"); tap("Eliminar")
         see("1 cliente activo"); icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); icon("Volver")
         tap("Usuarios"); see("Lisandra Gómez"); see("0 usuarios conectados ahora"); see("Aún no se ha conectado"); tap("Nuevo")
