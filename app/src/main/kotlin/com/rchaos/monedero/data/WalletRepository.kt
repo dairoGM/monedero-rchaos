@@ -26,10 +26,10 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     val outbox = dao.outbox()
     val lastSync = dao.metaFlow(SyncEngine.LAST_SYNC)
     val lastRate = dao.lastRate()
-    val opening: Flow<OpeningDefaults> = combine(dao.metaFlow(SyncEngine.OPENING_USD), dao.metaFlow(SyncEngine.OPENING_FEE)) { usd, fee ->
-        OpeningDefaults().let { OpeningDefaults(usd ?: it.usd, fee ?: it.fee) }
+    val opening: Flow<OpeningDefaults> = combine(dao.metaFlow(SyncEngine.OPENING_USD), dao.metaFlow(SyncEngine.OPENING_FEE), dao.metaFlow(SyncEngine.OPENING_RATE)) { usd, fee, rate ->
+        OpeningDefaults().let { OpeningDefaults(usd ?: it.usd, fee ?: it.fee, rate) }
     }
-    suspend fun keepOpening(d: OpeningDefaults) = db.withTransaction { dao.putMeta(MetaEntity(SyncEngine.OPENING_USD, d.usd)); dao.putMeta(MetaEntity(SyncEngine.OPENING_FEE, d.fee)) }
+    suspend fun keepOpening(d: OpeningDefaults) = dao.putOpening(d)
     fun client(id: String) = dao.client(id)
     fun movements(id: String) = dao.movements(id)
     fun recent(n: Int) = dao.recent(n)
@@ -188,7 +188,7 @@ class AuthRepository(private val api: Api, private val session: SessionStore) {
     suspend fun saveUser(id: String?, name: String, username: String, role: String, active: Boolean, password: String?) =
         guard { api.saveUser(token(), id, Check.tidy(name), username, role, active, password?.ifEmpty { null }) }.also(session::update)
 
-    suspend fun saveOpening(d: OpeningDefaults) = guard { api.saveSettings(token(), d) }.let { OpeningDefaults(it.openingUsd, it.openingFee) }
+    suspend fun saveOpening(d: OpeningDefaults) = guard { api.saveSettings(token(), d) }.defaults()
 
     fun logout() = session.signOut()
     private fun token() = session.currentAccount()?.token ?: throw AppError.Unauthorized()

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 export async function crearBd() {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec('create schema extensions; create role anon; create role authenticated; grant usage on schema public to anon, authenticated;');
-  for (const f of ['001_esquema.sql', '002_contacto_y_retiro_seguro.sql', '003_usuarios_conectados.sql', '004_tasa_de_cambio.sql', '005_eliminar_cliente.sql']) await db.exec(readFileSync(new URL('../' + f, import.meta.url), 'utf8'));
+  for (const f of ['001_esquema.sql', '002_contacto_y_retiro_seguro.sql', '003_usuarios_conectados.sql', '004_tasa_de_cambio.sql', '005_eliminar_cliente.sql', '006_tasa_configurable.sql']) await db.exec(readFileSync(new URL('../' + f, import.meta.url), 'utf8'));
   const rpc = (fn, args = {}) => db.transaction(async tx => {
     if (!/^app_[a-z_]+$/.test(fn)) throw new Error('funcion no valida');
     await tx.exec('set local role anon');

@@ -43,7 +43,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "04-inicio" to { bar("home") { HomeScreen(home, {}, {}) } },
     "05-inicio-operador" to { bar("home", false) { HomeScreen(home.copy(online = true, rejected = 1, negatives = 1, isMaster = false, totals = DayTotals(1_345_125_00, 45_125_00)), {}, {}) } },
     "06-lector" to { ScannerScreen("Leer tarjeta", {}, {}, camera = { _, _ -> }) },
-    "07-tarjeta-nueva" to { NewCardScreen("RC-000152-Q9XD", OpeningDefaults(), 950_00, false, null, {}) { _, _ -> } },
+    "07-tarjeta-nueva" to { NewCardScreen("RC-000152-Q9XD", OpeningDefaults(rate = 950_00), 950_00, false, null, {}) { _, _ -> } },
     "08-tarjeta-ocupada" to { CardTakenScreen("RC-000131-M4TR", false, clients[2], {}, {}, {}) },
     "09-cliente" to { bar("clients") { ClientScreen(yan, lines, true, {}, {}) } },
     "10-cliente-negativo" to { bar("clients") { ClientScreen(yan.copy(balance = -40_00, cardCode = null), emptyList(), false, {}, {}) } },
@@ -55,7 +55,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "18-usuarios" to { bar("users") { UsersScreen(UsersState(users), {}, {}, {}) } }, "19-usuario" to { UserFormScreen(null, false, false, null, {}) { _, _, _, _, _ -> } },
     "20-sincronizar" to { bar("sync") { SyncScreen(SyncState(online = false), now, queue) {} } },
     "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _ -> }, "50", "950") },
-    "26-configuracion" to { SettingsScreen(OpeningDefaults(), false, null, {}) {} },
+    "26-configuracion" to { SettingsScreen(OpeningDefaults(rate = 950_00), false, null, {}) {} },
     "27-recibo-asignar" to { mv("8", true, 45_125_00, 0).copy(usd = 50_00, rate = 950_00, fee = 5_00).let { ReceiptScreen(Receipt(it, yan, 0), true, {}, {}) } },
     "21-por-revisar" to { bar("sync") { SyncScreen(SyncState(), now, listOf(op(9, Op.CARD_ASSIGN, "Beto Sosa", "Tarjeta RC-000001-AAAA", "La tarjeta RC-000001-AAAA ya pertenece a Ana Ruiz"))) {} } }
 )

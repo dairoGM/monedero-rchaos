@@ -132,8 +132,9 @@ private fun seen(u: UserDto) = when {
 fun SettingsScreen(saved: OpeningDefaults, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (OpeningDefaults) -> Unit) {
     var usd by rememberSaveable { mutableStateOf(Money.typed(saved.usd)) }
     var fee by rememberSaveable { mutableStateOf(Money.typed(saved.fee)) }
-    val usdError = Check.amount(usd, "Escribe el importe inicial"); val feeError = Check.fee(fee)
-    val value = if (usdError == null && feeError == null) OpeningDefaults(Check.hundredths(usd)!!, Check.hundredths(fee)!!) else null
+    var rate by rememberSaveable { mutableStateOf(saved.rate?.let(Money::typed).orEmpty()) }
+    val usdError = Check.amount(usd, "Escribe el importe inicial"); val feeError = Check.fee(fee); val rateError = Check.amount(rate, "Escribe la tasa de cambio")
+    val value = if (usdError == null && feeError == null && rateError == null) OpeningDefaults(Check.hundredths(usd)!!, Check.hundredths(fee)!!, Check.hundredths(rate)!!) else null
     Page(bottom = {
         T("Guardar la configuración necesita conexión.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
         GoldButton("Guardar cambios", { value?.let(onSave) }, enabled = value != null && value != saved, busy = busy)
@@ -141,8 +142,9 @@ fun SettingsScreen(saved: OpeningDefaults, busy: Boolean, error: String?, onBack
         Header("Configuración", onBack); Gap(10.dp); H("Apertura de tarjetas", 18); Gap(6.dp)
         T("Valores que aparecen al asignar una tarjeta nueva, en todos los teléfonos. Se pueden cambiar en cada asignación.", 14, C.Muted); Gap(18.dp)
         Field("Importe inicial", usd, { usd = it }, "0.00", unit = "USD", keyboard = KeyboardType.Decimal, error = usdError, showError = true); Gap(16.dp)
+        Field("Tasa de cambio", rate, { rate = it }, "CUP por cada USD", unit = "CUP", keyboard = KeyboardType.Decimal, error = rateError, showError = saved.rate != null || rate.isNotEmpty()); Gap(16.dp)
         Field("Porcentaje de apertura", fee, { fee = it }, "0", unit = "%", keyboard = KeyboardType.Decimal, ime = ImeAction.Done, error = feeError, showError = true)
-        if (value != null) { Gap(20.dp); T("Ejemplo con una tasa de 950", 14, C.Muted); Gap(8.dp); ExchangePanel(Exchange(value.usd, 950_00, value.fee)) }
+        if (value != null) { Gap(20.dp); T("Así se abre una tarjeta con estos valores", 14, C.Muted); Gap(8.dp); ExchangePanel(Exchange(value.usd, value.rate!!, value.fee)) }
         ErrorLine(error)
     }
 }

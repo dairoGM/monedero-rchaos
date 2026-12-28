@@ -40,7 +40,9 @@ data class MovementDto(
     val type: String, val cents: Long, val note: String, val at: Long, val by: String,
     @SerializedName("usd_cents") val usd: Long?, @SerializedName("rate_cents") val rate: Long?, @SerializedName("fee_bp") val fee: Long?
 )
-data class SettingsDto(@SerializedName("opening_fee_bp") val openingFee: Long, @SerializedName("opening_usd_cents") val openingUsd: Long)
+data class SettingsDto(@SerializedName("opening_fee_bp") val openingFee: Long, @SerializedName("opening_usd_cents") val openingUsd: Long, @SerializedName("rate_cents") val rate: Long?) {
+    fun defaults() = OpeningDefaults(openingUsd, openingFee, rate)
+}
 data class SyncDto(
     val user: UserDto, val results: List<OpResult>, val cursor: Long, val more: Boolean,
     val clients: List<ClientDto>, val cards: List<CardDto>, val movements: List<MovementDto>,
@@ -101,7 +103,7 @@ class Api(baseUrl: String, key: String) {
             "p_role" to role, "p_active" to active, "p_password" to password)
     suspend fun presence(token: String, online: Boolean) { rpc("app_presence", JsonObject::class.java, "p_token" to token, "p_online" to online) }
     suspend fun saveSettings(token: String, d: OpeningDefaults) =
-        rpc("app_save_settings", SettingsDto::class.java, "p_token" to token, "p_opening_fee_bp" to d.fee, "p_opening_usd_cents" to d.usd)
+        rpc("app_save_settings", SettingsDto::class.java, "p_token" to token, "p_opening_fee_bp" to d.fee, "p_opening_usd_cents" to d.usd, "p_rate_cents" to d.rate)
     suspend fun sync(token: String, ops: JsonArray, cursor: Long, limit: Int = 1000) =
         rpc("app_sync", SyncDto::class.java, "p_token" to token, "p_ops" to ops, "p_cursor" to cursor, "p_limit" to limit)
 }

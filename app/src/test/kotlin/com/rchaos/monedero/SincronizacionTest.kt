@@ -196,7 +196,9 @@ class SincronizacionTest {
         assertTrue(a.outbox().isEmpty()); assertEquals(45_125_00L + 19_210_00 - 1_000_00, b.balance(id))
         assertNull(b.wallet.movements(id).first().first { !it.isIn }.exchange); assertEquals(960_50L, b.wallet.lastRate.first())
         rejects("master") { b.auth.saveOpening(OpeningDefaults()) }
-        val d = OpeningDefaults(25_50, 7_50); assertEquals(d, a.auth.saveOpening(d)); b.engine.sync(); assertEquals(d, b.wallet.opening.first())
+        val d = OpeningDefaults(25_50, 7_50, 960_50); assertEquals(d, a.auth.saveOpening(d)); b.engine.sync(); assertEquals(d, b.wallet.opening.first())
+        // Sin tasa, como guarda una app anterior: se conserva la que habia.
+        a.auth.saveOpening(OpeningDefaults(30_00, 5_00)); b.engine.sync(); assertEquals(OpeningDefaults(30_00, 5_00, 960_50), b.wallet.opening.first())
         rejects("mayor que cero") { b.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", opening = Exchange(0, 950_00, 5_00)) }
         assertEquals(1, b.wallet.clients.first().size)
     }

@@ -96,7 +96,12 @@ await falla(rpc('app_save_settings', { p_token: O.token, p_opening_fee_bp: 0, p_
 await falla(rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 10000, p_opening_usd_cents: 5000 }), /entre 0 y/);
 await falla(rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 500, p_opening_usd_cents: 0 }), /mayor que cero/);
 assert.equal(r.settings.opening_usd_cents, 5000);
-await rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 750, p_opening_usd_cents: 2550 }); assert.deepEqual((await sync(O.token)).settings, { opening_fee_bp: 750, opening_usd_cents: 2550 });
+await rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 750, p_opening_usd_cents: 2550 }); assert.deepEqual((await sync(O.token)).settings, { opening_fee_bp: 750, opening_usd_cents: 2550, rate_cents: null });
+const conf = (p_rate_cents, t = M) => rpc('app_save_settings', { p_token: t.token, p_opening_fee_bp: 750, p_opening_usd_cents: 2550, p_rate_cents });
+await falla(conf(0), /tasa de cambio debe/); await falla(conf(95050, O), /master/); await falla(rpc('app_settings_json'), /permission denied/);
+assert.equal((await conf(95050)).rate_cents, 95050); assert.equal((await sync(O.token)).settings.rate_cents, 95050);
+// Una app anterior guarda sin enviar la tasa: no se borra.
+assert.equal((await rpc('app_save_settings', { p_token: M.token, p_opening_fee_bp: 750, p_opening_usd_cents: 2550 })).rate_cents, 95050);
 ok('USD a CUP con tasa y apertura; el servidor repite la cuenta; configuración solo del master');
 
 const e1 = id(), e2 = id(), viejo = mov(e1, 'in', 5000);

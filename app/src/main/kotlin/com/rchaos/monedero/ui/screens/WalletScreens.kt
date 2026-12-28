@@ -109,7 +109,7 @@ class OpeningForm(usd: String = "", rate: String = "", fee: String = "", tried: 
 }
 
 @Composable
-fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, o: OpeningForm = rememberSaveable(saver = OpeningForm.Saver) { OpeningForm(usd = Money.typed(defaults.usd), fee = Money.typed(defaults.fee)) }, onAssign: (ClientData, Exchange) -> Unit) {
+fun NewCardScreen(code: String, defaults: OpeningDefaults, lastRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, o: OpeningForm = rememberSaveable(saver = OpeningForm.Saver) { OpeningForm(usd = Money.typed(defaults.usd), rate = defaults.rate?.let(Money::typed).orEmpty(), fee = Money.typed(defaults.fee)) }, onAssign: (ClientData, Exchange) -> Unit) {
     val f = rememberSaveable(saver = ClientForm.Saver) { ClientForm() }
     val save = { o.tried = true; f.submit { d -> o.exchange?.let { onAssign(d, it) } } }
     Page(bottom = {

@@ -35,7 +35,7 @@ class RecorridoTest {
     private fun wait(m: SemanticsMatcher) = rule.waitUntil(20_000) { rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
     private fun see(text: String) = wait(hasText(text, substring = true))
     private fun tap(text: String) { val m = hasText(text) and hasClickAction() and isEnabled(); wait(m); rule.onAllNodes(m).onLast().performScrollToIfPossible().performClick() }
-    private fun icon(d: String) { val m = hasContentDescription(d); wait(m); rule.onAllNodes(m, useUnmergedTree = true).onFirst().performClick() }
+    private fun icon(d: String) { val m = hasContentDescription(d); wait(m); rule.onAllNodes(m, useUnmergedTree = true).onFirst().performScrollToIfPossible().performClick() }
     private fun type(field: String, text: String) { val m = hasContentDescription(field) and hasSetTextAction(); wait(m); rule.onNode(m).performTextReplacement(text) }
     private fun keys(s: String) = s.forEach { tap(it.toString()) }
     private fun SemanticsNodeInteraction.performScrollToIfPossible() = apply { runCatching { performScrollTo() } }
@@ -84,8 +84,9 @@ class RecorridoTest {
         see("Escribe también los apellidos"); see("Ese usuario ya existe"); see("al menos 8 caracteres"); shot("24-usuario-errores")
         type("Nombre y apellidos", "Ernesto Ruiz"); type("Usuario", "ernesto"); type("Contraseña inicial", "clave-ernesto"); tap("Crear usuario"); see("Ernesto Ruiz")
         tap("En línea"); see("Todo al día"); see("La sincronización es automática"); tap("Inicio"); icon("Configuración")
-        type("Porcentaje de apertura", "120"); see("menor que 100"); type("Porcentaje de apertura", "7.5"); type("Importe inicial", "20"); see("17,575.00 CUP"); tap("Guardar cambios")
-        see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000300-ABCD"); see("Tarjeta libre"); wait(hasContentDescription("Porcentaje de apertura") and hasText("7.5")); wait(hasContentDescription("Importe recibido") and hasText("20")); icon("Volver"); icon("Cerrar sesión")
+        type("Porcentaje de apertura", "120"); see("menor que 100"); type("Porcentaje de apertura", "7.5"); type("Importe inicial", "20"); shot("29-configuracion-sin-tasa"); type("Tasa de cambio", "960"); see("17,760.00 CUP"); tap("Guardar cambios")
+        see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000300-ABCD"); see("Tarjeta libre"); wait(hasContentDescription("Porcentaje de apertura") and hasText("7.5")); wait(hasContentDescription("Importe recibido") and hasText("20")); wait(hasContentDescription("Tasa de cambio") and hasText("960")); see("17,760.00 CUP")
+        type("Tasa de cambio", "970"); see("17,945.00 CUP"); icon("Volver"); icon("Cerrar sesión")
         see("Iniciar sesión"); type("Usuario", "ernesto"); type("Contraseña", "clave-ernesto"); tap("Entrar")
         see("Crea tu contraseña"); type("Contraseña actual", "clave-ernesto"); type("Contraseña nueva", "nueva-ernesto"); type("Repite la contraseña nueva", "nueva-ernesto"); tap("Guardar y continuar")
         see("Hola, Ernesto"); rule.onAllNodes(hasContentDescription("Configuración")).assertCountEquals(0); rule.onAllNodes(hasText("Usuarios")).assertCountEquals(0)

@@ -11,6 +11,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -103,6 +104,10 @@ interface WalletDao {
     @Query("SELECT value FROM meta WHERE `key` = :key") suspend fun meta(key: String): Long?
     @Query("SELECT value FROM meta WHERE `key` = :key") fun metaFlow(key: String): Flow<Long?>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeta(x: MetaEntity)
+    @Transaction suspend fun putOpening(d: OpeningDefaults) {
+        putMeta(MetaEntity(SyncEngine.OPENING_USD, d.usd)); putMeta(MetaEntity(SyncEngine.OPENING_FEE, d.fee))
+        d.rate?.let { putMeta(MetaEntity(SyncEngine.OPENING_RATE, it)) }
+    }
 }
 
 /** Lo que descargo una version anterior no trae los datos nuevos: se vuelve a pedir todo. */

@@ -110,8 +110,8 @@ data class Exchange(val usd: Long, val rate: Long, val fee: Long? = null) {
         .min(BigDecimal.valueOf(Money.MAX_CENTS + 1)).toLong()
 }
 
-/** Lo que aparece ya escrito al asignar una tarjeta nueva. Lo configura el master. */
-data class OpeningDefaults(val usd: Long = 50_00, val fee: Long = 5_00)
+/** Lo que aparece ya escrito al asignar una tarjeta nueva. Lo configura el master; [rate] es null hasta entonces. */
+data class OpeningDefaults(val usd: Long = 50_00, val fee: Long = 5_00, val rate: Long? = null)
 
 /** El dinero se maneja siempre en centavos enteros. */
 object Money {
