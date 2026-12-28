@@ -33,7 +33,7 @@ private val clients = listOf(
 private val users = listOf(UserDto("a", "Lisandra Gómez", "master", "master", online = true, seenAgo = 5), UserDto("b", "Ernesto Ruiz", "ernesto", "operator", seenAgo = 90_000), UserDto("d", "Yosvany Prieto", "yosvany", "operator"), UserDto("c", "Claudia Fonseca", "claudia", "operator", false))
 private fun op(i: Long, type: String, label: String, detail: String, error: String? = null) = OutboxEntity(i, "$i", type, "1", "$i", "{}", "a", now, label, detail, error)
 private val queue = listOf(op(1, Op.MOVEMENT, "Yaneisy Morales Peña", "Retiro −$850.00"), op(2, Op.CLIENT_CREATE, "Osmany Rivero Díaz", "Cliente nuevo"), op(3, Op.MOVEMENT, "Dayana Pérez Acosta", "Asignación +$3,000.00"))
-private val home = HomeState("Lisandra Gómez", false, 3, 0, 0, DayTotals(3000_00, 2070_00), listOf(RecentRow("5", "1", "Yaneisy Morales Peña", false, 850_00, now, 1), RecentRow("6", "2", "Dayana Pérez Acosta", true, 3000_00, now, 0)), true)
+private val home = HomeState("Lisandra Gómez", false, 3, 0, 0, DayTotals(3000_00, 2070_00, 3_16), listOf(RecentRow("5", "1", "Yaneisy Morales Peña", false, 850_00, now, 1), RecentRow("6", "2", "Dayana Pérez Acosta", true, 3000_00, now, 0)), true)
 
 @Composable private fun bar(tab: String, master: Boolean = true, content: @Composable () -> Unit) = Column(Modifier.fillMaxSize().background(C.Bg)) { Box(Modifier.weight(1f)) { content() }; BottomBar(tab, master, 3, tab != "sync") {} }
 
@@ -41,7 +41,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "01-login" to { LoginScreen(false, null) { _, _ -> } }, "02-master" to { RegisterScreen(false, null) { _, _, _ -> } },
     "03-cambiar-clave" to { ChangePasswordScreen(false, "La contraseña actual no es correcta", { _, _ -> }, {}) },
     "04-inicio" to { bar("home") { HomeScreen(home, {}, {}) } },
-    "05-inicio-operador" to { bar("home", false) { HomeScreen(home.copy(online = true, rejected = 1, negatives = 1, isMaster = false, totals = DayTotals(1_345_125_00, 45_125_00)), {}, {}) } },
+    "05-inicio-operador" to { bar("home", false) { HomeScreen(home.copy(online = true, rejected = 1, negatives = 1, isMaster = false, totals = DayTotals(1_345_125_00, 45_125_00, 1_420_00), since = now), {}, {}) } },
     "06-lector" to { ScannerScreen("Leer tarjeta", {}, {}, camera = { _, _ -> }) },
     "07-tarjeta-nueva" to { NewCardScreen("RC-000152-Q9XD", OpeningDefaults(rate = 950_00), emptySet(), false, null, {}) { _, _ -> } },
     "08-tarjeta-ocupada" to { CardTakenScreen("RC-000131-M4TR", false, clients[2], {}, {}, {}) },

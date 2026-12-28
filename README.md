@@ -60,6 +60,7 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Saldo de una tarjeta nueva: (importe en USD − % de apertura) × tasa. Ejemplo: 50 USD, 5 % y tasa 950 dan 47.50 × 950 = 45,125.00 CUP.
 - Las asignaciones posteriores no llevan porcentaje: importe en USD × tasa.
 - Los retiros y los saldos van siempre en CUP.
+- Los totales de hoy empiezan de cero a medianoche. El master puede reiniciarlos antes en todos los teléfonos; no borra movimientos ni cambia saldos. «Recibido en USD» es lo entregado por los clientes, antes de descontar la apertura.
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
 - El PIN identifica al cliente: se ve en su ficha y quien atiende lo compara a mano. Los retiros no lo piden. Después de asignar la tarjeta, solo el master lo cambia.
 - Al eliminar un cliente, sus tarjetas quedan libres para otro. El saldo se pierde. Sus movimientos se conservan en el servidor, pero no se ven en la app.

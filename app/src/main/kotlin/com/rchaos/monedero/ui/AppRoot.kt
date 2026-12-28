@@ -126,6 +126,7 @@ class AppViewModel @Inject constructor(private val auth: AuthRepository, val wal
     }
     fun saveUser(id: String?, n: String, u: String, role: String, active: Boolean, p: String, then: () -> Unit) = run(then) { auth.saveUser(id, n, u, role, active, p) }
     fun saveOpening(d: OpeningDefaults, then: () -> Unit) = run(then) { wallet.keepOpening(auth.saveOpening(d)) }
+    fun resetTotals() = run { wallet.keepTotalsReset(auth.resetTotals()) }
     fun dismiss(opId: String) = viewModelScope.launch { wallet.dismiss(opId) }
 }
 
@@ -162,8 +163,8 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                     val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
                     val recent by remember { vm.wallet.recent(5) }.collectAsStateWithLifecycle(emptyList())
                     val today = Dates.startOfToday()
-                    val totals by remember(today) { vm.wallet.totalsFrom(today) }.collectAsStateWithLifecycle(DayTotals(0, 0))
-                    HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals, recent, me.isMaster), go, vm::logout)
+                    val totals by remember(today) { vm.wallet.totals(today) }.collectAsStateWithLifecycle(DayTotals(0, 0, 0) to null)
+                    HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals.first, recent, me.isMaster, totals.second), go, vm::logout, ui.busy, ui.error, vm::resetTotals)
                 }
                 composable("clients") {
                     val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())

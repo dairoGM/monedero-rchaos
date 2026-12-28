@@ -86,13 +86,16 @@ val W5 = FontWeight.Medium
 val W6 = FontWeight.SemiBold
 val W7 = FontWeight.Bold
 
+fun textStyle(size: Int, weight: FontWeight = W5, spacing: TextUnit = TextUnit.Unspecified) =
+    TextStyle(fontFamily = Montserrat, fontWeight = weight, fontSize = size.sp, lineHeight = 1.32.em, letterSpacing = spacing, fontFeatureSettings = "tnum")
+
 @Composable
 fun T(
     text: String, size: Int, color: Color = C.Text, weight: FontWeight = W5, modifier: Modifier = Modifier, align: TextAlign? = null,
     lines: Int = Int.MAX_VALUE, spacing: TextUnit = TextUnit.Unspecified
 ) = Text(
     text, modifier, color = color, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align,
-    style = TextStyle(fontFamily = Montserrat, fontWeight = weight, fontSize = size.sp, lineHeight = 1.32.em, letterSpacing = spacing, fontFeatureSettings = "tnum")
+    style = textStyle(size, weight, spacing)
 )
 
 /** Importe grande con la moneda en pequeño. */
@@ -189,13 +192,9 @@ fun Field(
                     if (icon != null) { Icn(icon, C.Muted, 20.dp); Spacer(Modifier.width(12.dp)) }
                     Box(Modifier.weight(1f)) { if (value.isEmpty()) T(placeholder, 16, C.Muted, lines = 1); inner() }
                     if (unit != null) T(unit, 14, C.Muted, W6)
-                    // Accion dentro del campo: icono, texto corto y descripcion completa para el lector de pantalla.
                     if (action != null) {
                         Box(Modifier.width(1.dp).height(26.dp).background(C.LineStrong))
-                        Row(
-                            Modifier.fillMaxHeight().clickable(role = Role.Button, onClick = onAction).padding(horizontal = 16.dp).clearAndSetSemantics { contentDescription = action.third },
-                            Arrangement.spacedBy(8.dp), Alignment.CenterVertically
-                        ) { Icn(action.first, C.Gold, 18.dp); T(action.second, 14, C.Gold, W6) }
+                        TextAction(action.first, action.second, action.third, Modifier.fillMaxHeight(), onClick = onAction)
                     }
                     if (password) IconBtn(Ic.Eye, if (visible) "Ocultar contraseña" else "Mostrar contraseña", { visible = !visible }, tint = if (visible) C.Gold else C.Muted)
                 }
@@ -205,6 +204,13 @@ fun Field(
         else if (hint != null) { Gap(8.dp); T(hint, 13, C.Muted) }
     }
 }
+
+/** Accion pequeña en dorado; [description] es el texto completo para el lector de pantalla. */
+@Composable
+fun TextAction(ic: Ic, text: String, description: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Row(
+    modifier.clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp).clearAndSetSemantics { contentDescription = description },
+    Arrangement.spacedBy(8.dp), Alignment.CenterVertically
+) { (if (enabled) C.Gold else C.Muted).let { Icn(ic, it, 18.dp); T(text, 14, it, W6) } }
 
 /** Casilla con texto; toda la fila se puede tocar. */
 @Composable

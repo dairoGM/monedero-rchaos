@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +31,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,11 +47,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,10 +73,11 @@ import com.rchaos.monedero.data.RecentRow
 import com.rchaos.monedero.data.Receipt
 import com.rchaos.monedero.ui.*
 
-data class HomeState(val name: String, val online: Boolean, val pending: Int, val rejected: Int, val negatives: Int, val totals: DayTotals, val recent: List<RecentRow>, val isMaster: Boolean = false)
+data class HomeState(val name: String, val online: Boolean, val pending: Int, val rejected: Int, val negatives: Int, val totals: DayTotals, val recent: List<RecentRow>, val isMaster: Boolean = false, val since: Long? = null)
 
 @Composable
-fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit) = Page(inBar = true) {
+fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: Boolean = false, error: String? = null, onReset: () -> Unit = {}) = Page(inBar = true) {
+    var ask by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23); NetStatus(s.online) }
         if (s.isMaster) { IconBtn(Ic.Gear, "Configuración", { go("settings") }, border = C.Line); Spacer(Modifier.width(8.dp)) }
@@ -84,13 +94,49 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit) = Page(
             Icn(Ic.Scan, C.OnGold, 24.dp); T("Leer tarjeta", 18, C.OnGold, W7)
         }
     }
-    Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(12.dp)) {
-        Panel(Modifier.weight(1f), pad = 14.dp) { T("Asignado hoy (CUP)", 13, C.Muted, lines = 1); T(Money.num(s.totals.totalIn), 19, C.In, W7, lines = 1) }
-        Panel(Modifier.weight(1f), pad = 14.dp) { T("Retirado hoy (CUP)", 13, C.Muted, lines = 1); T(Money.num(s.totals.totalOut), 19, C.Out, W7, lines = 1) }
-    }
+    TotalsPanel(s.totals, s.since, if (s.isMaster) ({ ask = true }) else null, busy)
+    ErrorLine(error)
     H("Últimos movimientos", 16, Modifier.padding(top = 18.dp))
     if (s.recent.isEmpty()) T("Todavía no hay movimientos. Lee una tarjeta para empezar.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
     s.recent.forEach { m -> MovementLine(m.isIn, m.name, Dates.dayTime(m.at), m.cents, null, m.status) { go("client/${m.clientId}") } }
+    if (ask) Confirm("¿Reiniciar los totales de hoy?", "Vuelven a cero en todos los teléfonos y cuentan desde este momento. Los saldos y el historial no cambian.\n\nNo se puede deshacer.", "Reiniciar", { ask = false; onReset() }, { ask = false })
+}
+
+/** Totales del día: los USD recibidos como cifra principal y debajo el movimiento en CUP. */
+@Composable
+private fun TotalsPanel(t: DayTotals, since: Long?, onReset: (() -> Unit)?, busy: Boolean) = Column(
+    Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface).border(1.dp, C.Line, RoundedCornerShape(20.dp))
+) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, top = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { H("Totales de hoy", 16); since?.let { T("Desde las ${Dates.time(it)}", 13, C.Muted) } }
+        if (onReset != null) TextAction(Ic.Sync, "Reiniciar", "Reiniciar totales", Modifier.height(40.dp).clip(CircleShape).border(1.dp, C.Line, CircleShape), !busy, onReset)
+    }
+    Column(Modifier.padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 16.dp).semantics(mergeDescendants = true) {}) {
+        T("Recibido", 13, C.Muted); Big(Money.num(t.usdIn), "USD", 30, if (t.usdIn == 0L) C.Muted else C.Text)
+    }
+    HorizontalDivider(color = C.Line)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Las dos cifras comparten tamaño: el mayor con el que la más larga cabe entera en su mitad.
+        val measurer = rememberTextMeasurer()
+        fun wide(text: String, size: Int, weight: FontWeight) = measurer.measure(text, textStyle(size, weight), maxLines = 1, softWrap = false).size.width
+        val density = LocalDensity.current
+        val room = constraints.maxWidth / 2 - with(density) { 33.dp.roundToPx() }
+        val size = (19 downTo 11).firstOrNull { n -> listOf(t.totalIn, t.totalOut).all { wide(Money.num(it), n, W7) <= room } } ?: 11
+        // Con la letra del teléfono en grande la moneda baja a su propia línea, en las dos a la vez.
+        val unitBelow = listOf("Asignado", "Retirado").maxOf { wide(it, 13, W5) } + wide("CUP", 12, W6) + with(density) { 28.dp.roundToPx() } > room
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            TotalCell(Ic.Down, "Asignado", t.totalIn, C.In, size, unitBelow)
+            VerticalDivider(color = C.Line)
+            TotalCell(Ic.Up, "Retirado", t.totalOut, C.Out, size, unitBelow)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TotalCell(ic: Ic, label: String, cents: Long, color: Color, size: Int, unitBelow: Boolean) = Column(Modifier.weight(1f).padding(start = 18.dp, top = 14.dp, end = 14.dp, bottom = 16.dp).semantics(mergeDescendants = true) {}) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icn(ic, color, 15.dp); T(label, 13, C.Muted, modifier = Modifier.weight(1f), lines = 1); if (!unitBelow) T("CUP", 12, C.Muted, W6) }
+    Gap(4.dp); T(Money.num(cents), size, if (cents == 0L) C.Muted else color, W7, lines = 1)
+    if (unitBelow) T("CUP", 12, C.Muted, W6)
 }
 
 fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"

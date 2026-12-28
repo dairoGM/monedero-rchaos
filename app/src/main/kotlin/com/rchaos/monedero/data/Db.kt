@@ -60,7 +60,8 @@ data class ClientRow(
 }
 
 data class RecentRow(val id: String, val clientId: String, val name: String, val isIn: Boolean, val cents: Long, val at: Long, val status: Int)
-data class DayTotals(val totalIn: Long, val totalOut: Long)
+/** Importes en centesimas; [usdIn] es lo recibido en USD. */
+data class DayTotals(val totalIn: Long, val totalOut: Long, val usdIn: Long)
 
 private const val CLIENT_ROW = """SELECT c.id, c.firstName, c.lastName, c.active, c.createdAt, c.phone, c.whatsapp, c.pin, k.code AS cardCode, k.assignedAt AS cardAt,
     COALESCE((SELECT SUM(CASE WHEN m.isIn THEN m.cents ELSE -m.cents END) FROM movements m WHERE m.clientId = c.id AND m.status < 2), 0) AS balance
@@ -80,7 +81,8 @@ interface WalletDao {
         FROM movements m JOIN clients c ON c.id = m.clientId AND c.deleted = 0 WHERE m.status < 2 ORDER BY m.at DESC, m.id DESC LIMIT :n""")
     fun recent(n: Int): Flow<List<RecentRow>>
     @Query("""SELECT COALESCE(SUM(CASE WHEN isIn THEN cents ELSE 0 END), 0) AS totalIn,
-        COALESCE(SUM(CASE WHEN isIn THEN 0 ELSE cents END), 0) AS totalOut FROM movements WHERE at >= :from AND status < 2""")
+        COALESCE(SUM(CASE WHEN isIn THEN 0 ELSE cents END), 0) AS totalOut,
+        COALESCE(SUM(CASE WHEN isIn THEN usd END), 0) AS usdIn FROM movements WHERE at >= :from AND status < 2""")
     fun totalsFrom(from: Long): Flow<DayTotals>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putClients(x: List<ClientEntity>)

@@ -220,6 +220,17 @@ class SincronizacionTest {
         val d = OpeningDefaults(25_50, 7_50, 970_00); assertEquals(d, a.auth.saveOpening(d)); b.engine.sync(); assertEquals(d, b.wallet.opening.first()); assertEquals(d, b.wallet.suggested.first())
         // Sin tasa, como guarda una app anterior: se conserva la que habia.
         a.auth.saveOpening(OpeningDefaults(30_00, 5_00)); b.engine.sync(); assertEquals(OpeningDefaults(30_00, 5_00, 970_00), b.wallet.opening.first())
+        // Reiniciar pone a cero los totales de los dos telefonos sin tocar saldos ni movimientos.
+        val day = System.currentTimeMillis() - 3_600_000; val saldo = b.balance(id)
+        assertEquals(DayTotals(45_125_00L + 19_210_00, 1_000_00, 70_00) to null, b.wallet.totals(day).first())
+        rejects("master") { b.auth.resetTotals() }
+        val corte = a.auth.resetTotals(); a.wallet.keepTotalsReset(corte); b.engine.sync()
+        for (t in listOf(a, b)) assertEquals(DayTotals(0, 0, 0) to corte, t.wallet.totals(day).first())
+        assertEquals(saldo, b.balance(id)); assertEquals(3, b.wallet.movements(id).first().size)
+        Thread.sleep(5); b.wallet.deposit(id, Exchange(10_00, 970_00), ""); b.engine.sync(); a.engine.sync()
+        assertEquals(DayTotals(9_700_00, 0, 10_00) to corte, a.wallet.totals(day).first())
+        // Al dia siguiente el reinicio ya no cuenta.
+        assertNull(a.wallet.totals(corte + 1).first().second)
         rejects("mayor que cero") { b.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB", opening = Exchange(0, 950_00, 5_00)) }
         assertEquals(1, b.wallet.clients.first().size)
     }
@@ -231,7 +242,7 @@ class SincronizacionTest {
         // Sin conexion: se elimina y la tarjeta se da a otro cliente en el mismo telefono.
         a.wallet.deleteClient(ana)
         assertEquals(CardLookup.Free, a.wallet.lookup(card)); assertTrue(a.wallet.clients.first().isEmpty()); assertTrue(a.wallet.recent(5).first().isEmpty())
-        assertEquals(100_00L, a.wallet.totalsFrom(0).first().totalIn)
+        assertEquals(100_00L, a.wallet.totals(0).first().first.totalIn)
         rejects("no existe") { a.wallet.addMovement(ana, false, 1_00, "") }
         val beto = a.wallet.createClient("Beto", "Sosa", card)
         // El otro telefono aun no lo sabe y cobra al cliente eliminado.

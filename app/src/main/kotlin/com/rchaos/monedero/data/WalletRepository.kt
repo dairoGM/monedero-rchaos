@@ -3,8 +3,12 @@ package com.rchaos.monedero.data
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 private const val STRICT = "strict"
@@ -35,7 +39,13 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     fun client(id: String) = dao.client(id)
     fun movements(id: String) = dao.movements(id)
     fun recent(n: Int) = dao.recent(n)
-    fun totalsFrom(from: Long) = dao.totalsFrom(from)
+    /** Totales desde [day] o desde el ultimo reinicio, si fue despues; en ese caso trae tambien su hora. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun totals(day: Long): Flow<Pair<DayTotals, Long?>> = dao.metaFlow(SyncEngine.TOTALS_FROM).distinctUntilChanged().flatMapLatest { r ->
+        val reset = r?.takeIf { it >= day }
+        dao.totalsFrom(reset?.plus(1) ?: day).map { it to reset }
+    }
+    suspend fun keepTotalsReset(at: Long) = dao.putMeta(MetaEntity(SyncEngine.TOTALS_FROM, at))
 
     suspend fun lookup(code: String): CardLookup {
         val card = dao.card(code) ?: return CardLookup.Free
@@ -195,6 +205,7 @@ class AuthRepository(private val api: Api, private val session: SessionStore) {
     suspend fun saveUser(id: String?, name: String, username: String, role: String, active: Boolean, password: String?) =
         guard { api.saveUser(token(), id, Check.tidy(name), username, role, active, password?.ifEmpty { null }) }.also(session::update)
 
+    suspend fun resetTotals(): Long = guard { api.resetTotals(token()) }.totalsFrom ?: 0
     suspend fun saveOpening(d: OpeningDefaults) = guard { api.saveSettings(token(), d) }.defaults()
 
     fun logout() = session.signOut()
