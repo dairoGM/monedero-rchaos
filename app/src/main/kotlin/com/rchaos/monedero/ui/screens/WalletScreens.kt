@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -323,7 +324,7 @@ fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit
     val short = cents > c.balance
     val back = { if (!busy) { handed = false; pin = "" } }
     BackHandler(handed, back)
-    if (handed) PinPage(c, "Autorizar retiro", "Se van a retirar de tu saldo", null, "Retirar", cents, pin, busy, error ?: if (short) "Saldo insuficiente" else null, back, { pin = pressPin(pin, it, c) }, { onSave(cents, note, pin) }, enabled = !short && pin.isNotEmpty() && pin == c.pin)
+    if (handed) PinPage(c, "Autorizar retiro", "Se van a retirar de tu saldo", null, "Retirando…", cents, pin, busy, error ?: if (short) "Saldo insuficiente" else null, back, ready = !short, { pin = it }, { onSave(cents, note, it) })
     else KeypadPage("Retirar saldo", c, onBack, { text = Money.press(text, it) }, { GoldButton("Siguiente", { handed = true }, enabled = cents > 0 && !short && c.pin.isNotEmpty()) }) {
         T("Monto a retirar", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
         Big(Money.typing(text), "CUP", if (text.length > 7) 38 else 48, if (short) C.Out else if (text.isEmpty()) C.Muted else C.Text, Modifier.fillMaxWidth(), TextAlign.Center)
@@ -338,10 +339,12 @@ fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit
     }
 }
 
-/** Lo que ve el cliente: cuanto se le va a retirar o asignar y donde escribir su PIN. No muestra su saldo. */
+/** Lo que ve el cliente: cuanto se le va a retirar o asignar y donde escribir su PIN. No muestra su saldo. Al completar el PIN correcto llama a [onSave], sin boton. */
 @Composable
-private fun PinPage(c: ClientRow, title: String, lead: String, detail: String?, verb: String, cents: Long, pin: String, busy: Boolean, error: String?, onBack: () -> Unit, onKey: (Char) -> Unit, onSave: () -> Unit, enabled: Boolean) =
+private fun PinPage(c: ClientRow, title: String, lead: String, detail: String?, doing: String, cents: Long, pin: String, busy: Boolean, error: String?, onBack: () -> Unit, ready: Boolean, onPin: (String) -> Unit, onSave: (String) -> Unit) =
     BoxWithConstraints(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding()) {
+        // Si fallo, hay que volver a escribir el PIN para reintentar.
+        LaunchedEffect(error) { if (error != null && !isWrong(pin, c)) onPin("") }
         val key = ((maxHeight - 430.dp) / 4).coerceIn(46.dp, 62.dp); val wrong = isWrong(pin, c)
         Column(Modifier.fillMaxSize().padding(24.dp, 12.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -352,11 +355,13 @@ private fun PinPage(c: ClientRow, title: String, lead: String, detail: String?, 
                 if (detail != null) T(detail, 14, C.Muted, align = TextAlign.Center)
                 Gap(14.dp)
                 if (error != null) { Alert(error, ""); Gap(14.dp) }
-                // Con un aviso delante no se repite la indicacion: en telefonos pequeños taparia los puntos del PIN.
-                if (error == null || wrong) { T(if (wrong) "PIN inválido" else "Escribe tu PIN para autorizarlo", 16, if (wrong) C.Out else C.Text, W6, align = TextAlign.Center); Gap(14.dp) }
+                if (ready || wrong) { T(if (busy) doing else if (wrong) "PIN inválido" else if (error != null) "Escribe tu PIN para reintentarlo" else "Escribe tu PIN para autorizarlo", 16, if (wrong) C.Out else C.Text, W6, align = TextAlign.Center); Gap(14.dp) }
                 PinDots(pin, wrong)
             }
-            Keypad(key, dot = false, onKey); Gap(12.dp); GoldButton(verb + " " + Money.show(cents), onSave, enabled = enabled, busy = busy)
+            Keypad(key, dot = false) { k ->
+                if (!busy) pressPin(pin, k).let { onPin(it); if (ready && k != '<' && it == c.pin) onSave(it) }
+            }
+            Gap(12.dp)
         }
     }
 
@@ -383,7 +388,7 @@ fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String
     val ready = ex.cents in 1..Money.MAX_CENTS
     val back = { if (!busy) { handed = false; pin = "" } }
     BackHandler(handed, back)
-    if (handed) PinPage(c, "Autorizar asignación", "Se van a sumar a tu saldo", "${Money.usd(ex.usd)} a ${Money.short(ex.rate)} CUP", "Asignar", ex.cents, pin, busy, error, back, { pin = pressPin(pin, it, c) }, { onSave(ex, note, pin) }, enabled = ready && pin.isNotEmpty() && pin == c.pin)
+    if (handed) PinPage(c, "Autorizar asignación", "Se van a sumar a tu saldo", "${Money.usd(ex.usd)} a ${Money.short(ex.rate)} CUP", "Asignando…", ex.cents, pin, busy, error, back, ready, { pin = it }, { onSave(ex, note, it) })
     else KeypadPage("Asignar saldo", c, onBack, {
         if (box == RATE) { rate = Money.press(if (proposed && it != '<') "" else rate, it); proposed = false } else usd = Money.press(usd, it)
     }, {
@@ -423,12 +428,12 @@ private fun KeypadBox(label: String, text: String, unit: String, on: Boolean, mo
 
 private fun isWrong(pin: String, c: ClientRow) = pin.length == 4 && pin != c.pin
 
-/** Aplica una tecla al PIN. Tras uno incorrecto, la primera cifra empieza otro. */
-private fun pressPin(pin: String, key: Char, c: ClientRow): String = when {
+/** Aplica una tecla al PIN. Con uno completo, sea incorrecto o ya enviado, la primera cifra empieza otro. */
+private fun pressPin(pin: String, key: Char): String = when {
     key == '<' -> pin.dropLast(1)
     key == '.' -> pin
-    isWrong(pin, c) -> key.toString()
-    else -> (pin + key).take(4)
+    pin.length == 4 -> key.toString()
+    else -> pin + key
 }
 
 @Composable

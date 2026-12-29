@@ -95,11 +95,11 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     suspend fun pins(except: String = ""): Set<String> = dao.pins(except).toSet()
     private suspend fun requirePin(pin: String, except: String = "") { Check.pin(pin, dao.pins(except))?.let { throw AppError.Rejected(it) } }
 
-    /** El cliente desaparece de la app y sus tarjetas quedan libres para otro. */
+    /** Borra al cliente con sus movimientos, aqui y en el servidor. Sus tarjetas quedan libres para otro. */
     suspend fun deleteClient(id: String) = db.withTransaction {
         requireMaster()
         val c = dao.clientNow(id) ?: throw AppError.Rejected("El cliente no existe")
-        dao.hideClient(id); dao.freeCards(id)
+        dao.purgeClient(id)
         enqueue(Op.CLIENT_DELETE, id, id, c.name, "Cliente eliminado", mapOf("id" to id, "at" to System.currentTimeMillis()))
     }
 

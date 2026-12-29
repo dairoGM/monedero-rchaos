@@ -69,6 +69,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "20-sincronizar" to { SyncScreen(SyncState(online = false), now, queue, {}) {} },
     "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _, _ -> }, "50") },
     "58-asignar-autorizar" to { DepositScreen(yan, 950_00, false, null, {}, { _, _, _ -> }, "50", "48") },
+    "61-retirando" to { AmountScreen(yan, true, null, {}, { _, _, _ -> }, "1200", "4827") },
     "59-asignar-error" to { DepositScreen(yan, 950_00, false, "PIN inválido", {}, { _, _, _ -> }, "10526.31", "4827") },
     "26-configuracion" to { SettingsScreen(OpeningDefaults(rate = 950_00), false, null, {}) {} },
     "27-recibo-asignar" to { mv("8", true, 45_125_00, 0).copy(usd = 50_00, rate = 950_00, fee = 5_00).let { ReceiptScreen(Receipt(it, yan, 0), true, {}, {}) } },

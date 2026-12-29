@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.Flow
 data class ClientEntity(
     @PrimaryKey val id: String, val firstName: String, val lastName: String, val active: Boolean, val createdAt: Long,
     @ColumnInfo(defaultValue = "") val phone: String = "", @ColumnInfo(defaultValue = "") val whatsapp: String = "",
-    /** Se conserva la fila para los totales, pero no se muestra. */
+    /** Hasta la version 1.8.3 los eliminados se conservaban ocultos. Ahora se borran: ver [WalletDao.purgeClient]. */
     @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
     /** Vacio en los clientes anteriores a la version 1.6. */
     @ColumnInfo(defaultValue = "") val pin: String = ""
@@ -90,8 +90,11 @@ interface WalletDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMovements(x: List<MovementEntity>)
     @Query("UPDATE cards SET active = 0 WHERE clientId = :clientId AND code <> :except") suspend fun retireCards(clientId: String, except: String)
     @Query("DELETE FROM cards WHERE code = :code AND clientId = :clientId") suspend fun dropCard(code: String, clientId: String)
-    @Query("DELETE FROM cards WHERE clientId = :clientId") suspend fun freeCards(clientId: String)
-    @Query("UPDATE clients SET deleted = 1, active = 0 WHERE id = :id") suspend fun hideClient(id: String)
+    @Query("DELETE FROM cards WHERE clientId = :clientId") suspend fun dropCards(clientId: String)
+    @Query("DELETE FROM movements WHERE clientId = :clientId") suspend fun dropMovements(clientId: String)
+    @Query("DELETE FROM clients WHERE id = :id") suspend fun dropClient(id: String)
+    /** Borra al cliente con sus tarjetas y movimientos. La cola no se toca: el servidor debe enterarse, o rechazar lo que quede. */
+    @Transaction suspend fun purgeClient(id: String) { dropMovements(id); dropCards(id); dropClient(id) }
     @Query("UPDATE movements SET status = :status WHERE id = :id") suspend fun setMovementStatus(id: String, status: Int)
     @Query("DELETE FROM movements WHERE id = :id") suspend fun dropMovement(id: String)
 

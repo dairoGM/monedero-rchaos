@@ -274,24 +274,25 @@ class SincronizacionTest {
         assertEquals(1, b.wallet.clients.first().size)
     }
 
-    @Test fun eliminarClienteLiberaLaTarjeta() = runBlocking {
+    @Test fun eliminarClienteLoBorraYLiberaLaTarjeta() = runBlocking {
         val (a, b) = pair(); val card = "RC-000001-AAAA"
+        fun Phone.rows(id: String) = listOf("clients WHERE id", "cards WHERE clientId", "movements WHERE clientId").sumOf { t -> db.query("SELECT COUNT(*) FROM $t = ?", arrayOf(id)).use { it.moveToFirst(); it.getInt(0) } }
         val ana = a.wallet.createClient("Ana", "Ruiz", card); a.wallet.addMovement(ana, true, 100_00, ""); a.engine.sync(); b.engine.sync()
         rejects("gerente") { b.wallet.deleteClient(ana) }
         // Sin conexion: se elimina y la tarjeta se da a otro cliente en el mismo telefono.
         a.wallet.deleteClient(ana)
         assertEquals(CardLookup.Free, a.wallet.lookup(card)); assertTrue(a.wallet.clients.first().isEmpty()); assertTrue(a.wallet.recent(5).first().isEmpty())
-        assertEquals(100_00L, a.wallet.totals(0).first().first.totalIn)
+        assertEquals(0L, a.wallet.totals(0).first().first.totalIn); assertEquals(0, a.rows(ana)); assertEquals(3, b.rows(ana))
         rejects("no existe") { a.wallet.addMovement(ana, false, 1_00, "") }
         val beto = a.wallet.createClient("Beto", "Sosa", card)
         // El otro telefono aun no lo sabe y cobra al cliente eliminado.
         b.wallet.addMovement(ana, false, 30_00, "")
         a.engine.sync(); b.engine.sync(); a.engine.sync()
         assertTrue(b.outbox().single().error!!.contains("eliminado"))
-        for (p in listOf(a, b)) { assertEquals(beto, (p.wallet.lookup(card) as CardLookup.Owned).client.id); assertEquals(listOf("Beto Sosa"), p.wallet.clients.first().map { it.name }); assertEquals(0L, p.balance(beto)) }
+        for (p in listOf(a, b)) { assertEquals(0, p.rows(ana)); assertEquals(0L, p.wallet.totals(0).first().first.totalOut); assertEquals(beto, (p.wallet.lookup(card) as CardLookup.Owned).client.id); assertEquals(listOf("Beto Sosa"), p.wallet.clients.first().map { it.name }); assertEquals(0L, p.balance(beto)) }
         // Un telefono nuevo descarga todo desde cero.
         val c = Phone(); c.auth.login("master", "clave-master"); c.engine.sync()
-        assertEquals(beto, (c.wallet.lookup(card) as CardLookup.Owned).client.id); assertEquals(1, c.wallet.clients.first().size)
+        assertEquals(beto, (c.wallet.lookup(card) as CardLookup.Owned).client.id); assertEquals(1, c.wallet.clients.first().size); assertEquals(0, c.rows(ana))
     }
 
     @Test fun cambioDeUsdACup() {

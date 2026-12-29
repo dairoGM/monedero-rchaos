@@ -84,16 +84,16 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
         val deleting = waiting.filter { it.type == Op.CLIENT_DELETE }.map { it.clientId }.toSet()
         val dirtyCards = waiting.filter { it.type == Op.CARD_ASSIGN }.map { it.clientId }.toSet()
 
-        dao.putClients(res.clients.filter { it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt, it.phone.orEmpty(), it.whatsapp.orEmpty(), it.deleted, it.pin.orEmpty()) })
+        dao.putClients(res.clients.filter { !it.deleted && it.id !in dirtyClients }.map { ClientEntity(it.id, it.firstName, it.lastName, it.active, it.createdAt, it.phone.orEmpty(), it.whatsapp.orEmpty(), pin = it.pin.orEmpty()) })
         // Antes que las tarjetas: una liberada puede venir ya asignada a otro cliente.
-        res.clients.filter { it.deleted }.forEach { dao.freeCards(it.id) }
+        res.clients.filter { it.deleted }.forEach { dao.purgeClient(it.id) }
         res.cards.filter { it.clientId !in deleting }.sortedBy { it.active }.forEach { c ->
             // Un cambio de tarjeta aun sin enviar manda sobre la tarjeta que conoce el servidor.
             val active = c.active && c.clientId !in dirtyCards
             if (active) dao.retireCards(c.clientId, c.code)
             dao.putCards(listOf(CardEntity(c.code, c.clientId, active, c.assignedAt)))
         }
-        dao.putMovements(res.movements.map {
+        dao.putMovements(res.movements.filter { it.clientId !in deleting }.map {
             MovementEntity(it.id, it.clientId, it.cardCode, it.type == "in", it.cents, it.note, it.at, it.by, MovementStatus.SYNCED, it.usd, it.rate, it.fee)
         })
         res.settings?.let { s -> dao.putOpening(s.defaults()); s.totalsFrom?.let { dao.putMeta(MetaEntity(TOTALS_FROM, it)) } }

@@ -77,16 +77,16 @@ class RecorridoTest {
         type("Tasa de cambio", "950"); see("45,125.00 CUP"); see("−2.50 USD"); shot("28-apertura"); tap("Asignar tarjeta")
         see("Teléfono y WhatsApp"); see("+5353676370"); see("••••"); icon("Mostrar PIN"); see("4827"); shot("31-ficha-pin"); icon("Ocultar PIN"); see("••••"); see("Apertura"); see("50.00 USD a 950, −5 %"); see("45,125.00")
         tap("Asignar saldo"); see("950 CUP"); keys("20"); see("19,000.00 CUP"); tap("Tasa de cambio"); keys("960"); see("19,200.00 CUP"); icon("Borrar"); icon("Borrar"); keys("50"); see("19,000.00 CUP")
-        // Igual que el retiro: el cliente ve lo que se le asigna y escribe su PIN. Volver al importe borra lo escrito.
-        tap("Siguiente"); see("Autorizar asignación"); see("20.00 USD a 950 CUP"); none("Siguiente"); rule.onAllNodes(hasText("45,125.00", substring = true)).assertCountEquals(0); rule.onNode(hasText("Asignar 19,000.00 CUP")).assertIsNotEnabled()
-        keys("1111"); see("PIN inválido"); shot("60-asignar-pin-invalido"); rule.onNode(hasText("Asignar 19,000.00 CUP")).assertIsNotEnabled()
-        icon("Volver"); see("Importe recibido"); tap("Siguiente"); see("Escribe tu PIN"); wait(hasContentDescription("0 de 4 números")); keys("4827"); tap("Asignar 19,000.00 CUP")
+        // Igual que el retiro: el cliente ve lo que se le asigna y escribe su PIN; con el correcto se asigna solo. Volver al importe borra lo escrito.
+        tap("Siguiente"); see("Autorizar asignación"); see("20.00 USD a 950 CUP"); none("Siguiente"); rule.onAllNodes(hasText("45,125.00", substring = true)).assertCountEquals(0); none("Asignar 19,000.00 CUP")
+        keys("1111"); see("PIN inválido"); shot("60-asignar-pin-invalido"); none("Saldo asignado")
+        icon("Volver"); see("Importe recibido"); tap("Siguiente"); see("Escribe tu PIN"); wait(hasContentDescription("0 de 4 números")); keys("4827")
         see("Saldo asignado"); see("1 USD = 950 CUP"); tap("Volver al cliente"); see("64,125.00")
         tap("Retirar"); keys("70000"); see("Saldo insuficiente"); rule.onNode(hasText("Siguiente")).assertIsNotEnabled(); repeat(5) { icon("Borrar") }; keys("300.50"); tap("Siguiente")
         // El cliente ve el importe, no su saldo, y escribe su PIN. Volver al importe borra lo escrito.
-        see("Autorizar retiro"); see("300.50"); none("Siguiente"); rule.onAllNodes(hasText("64,125.00", substring = true)).assertCountEquals(0); rule.onNode(hasText("Retirar 300.50 CUP")).assertIsNotEnabled()
-        keys("1111"); see("PIN inválido"); shot("41-retirar-pin-invalido"); rule.onNode(hasText("Retirar 300.50 CUP")).assertIsNotEnabled()
-        icon("Volver"); see("300.50"); tap("Siguiente"); see("Escribe tu PIN"); wait(hasContentDescription("0 de 4 números")); keys("4827"); tap("Retirar 300.50 CUP")
+        see("Autorizar retiro"); see("300.50"); none("Siguiente"); rule.onAllNodes(hasText("64,125.00", substring = true)).assertCountEquals(0); none("Retirar 300.50 CUP")
+        keys("1111"); see("PIN inválido"); shot("41-retirar-pin-invalido"); none("Retiro registrado")
+        icon("Volver"); see("300.50"); tap("Siguiente"); see("Escribe tu PIN"); wait(hasContentDescription("0 de 4 números")); keys("4827")
         see("Retiro registrado"); see("63,824.50"); see("Sincronizado"); tap("Volver al cliente"); see("63,824.50")
         tap("Ver historial"); see("Total retirado"); tap("Asignaciones"); see("+19,000.00 CUP"); icon("Volver")
         icon("Editar cliente"); wait(hasContentDescription("PIN") and hasText("4827")); type("PIN", "9135"); tap("Guardar cambios"); see("Saldo disponible"); icon("Mostrar PIN"); see("9135"); icon("Editar cliente"); tap("Cambiar tarjeta"); code("RC-000200-ABCD"); see("deja de servir"); tap("Asignar")
@@ -97,8 +97,8 @@ class RecorridoTest {
         icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); type("Nombre", "Osmany"); type("Apellidos", "Rivero"); type("PIN", "9135"); see("ya lo tiene otro cliente"); shot("32-pin-repetido"); icon("Generar otro PIN"); gone("ya lo tiene otro cliente"); type("PIN", "6041"); wait(hasContentDescription("Tasa de cambio") and hasText("950")); tap("Asignar tarjeta")
         see("Osmany Rivero")
         // Mas de la mitad del saldo: mientras se confirma, el retiro ya esta descontado en el telefono.
-        tap("Retirar"); keys("40000"); tap("Siguiente"); see("Autorizar retiro"); keys("6041"); tap("Retirar 40,000.00 CUP"); seeWithout("Retiro registrado", "Saldo insuficiente"); tap("Volver al cliente"); see("5,125.00")
-        icon("Editar cliente"); tap("Eliminar cliente"); see("5,125.00 CUP de saldo, que se pierden"); see("RC-000400-ABCD queda libre"); tap("Eliminar")
+        tap("Retirar"); keys("40000"); tap("Siguiente"); see("Autorizar retiro"); keys("6041"); seeWithout("Retiro registrado", "Saldo insuficiente"); tap("Volver al cliente"); see("5,125.00")
+        icon("Editar cliente"); tap("Eliminar cliente"); see("5,125.00 CUP de saldo, que se pierden"); see("RC-000400-ABCD queda libre"); see("todos sus movimientos"); tap("Eliminar")
         see("1 cliente activo"); icon("Leer tarjeta"); code("RC-000400-ABCD"); see("Tarjeta libre"); icon("Volver")
         tap("Usuarios"); see("Lisandra Gómez"); see("0 usuarios conectados ahora"); see("Aún no se ha conectado"); tap("Nuevo")
         type("Nombre y apellidos", "Ernesto"); type("Usuario", "gerente"); type("Contraseña inicial", "corta"); tap("Crear usuario")
@@ -107,7 +107,7 @@ class RecorridoTest {
         tap("Inicio"); tap("En línea"); see("Todo al día"); see("La sincronización es automática"); icon("Volver"); icon("Configuración")
         type("Porcentaje de apertura", "120"); see("menor que 100"); type("Porcentaje de apertura", "7.5"); type("Importe inicial", "20"); shot("29-configuracion-sin-tasa"); type("Tasa de cambio", "960"); see("17,760.00 CUP"); tap("Guardar cambios")
         see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000200-ABCD"); tap("Asignar saldo"); see("960 CUP"); keys("10"); see("9,600.00 CUP"); see("Siguiente"); shot("33-asignar-tasa-propuesta"); icon("Volver"); see("Saldo disponible"); heard.clear(); tap("Inicio")
-        see("120.00"); see("109,250.00"); see("300.50"); icon("Reiniciar totales"); see("Los saldos y el historial no cambian"); rule.onNode(isDialog()).captureRoboImage(System.getProperty("monedero.shots") + "/34-reiniciar.png"); tap("Reiniciar"); see("Desde las"); gone("109,250.00"); shot("35-totales-reiniciados"); see("Últimos movimientos")
+        see("70.00"); see("64,125.00"); see("300.50"); icon("Reiniciar totales"); see("Los saldos y el historial no cambian"); rule.onNode(isDialog()).captureRoboImage(System.getProperty("monedero.shots") + "/34-reiniciar.png"); tap("Reiniciar"); see("Desde las"); gone("64,125.00"); shot("35-totales-reiniciados"); see("Últimos movimientos")
         icon("Leer tarjeta"); code("RC-000300-ABCD"); see("Tarjeta libre"); wait(hasContentDescription("Porcentaje de apertura") and hasText("7.5")); wait(hasContentDescription("Importe recibido") and hasText("20")); wait(hasContentDescription("Tasa de cambio") and hasText("960")); see("17,760.00 CUP")
         type("Tasa de cambio", "970"); see("17,945.00 CUP"); icon("Volver")
         // Tarjetas para imprimir: generar, exportar y marcar.
@@ -125,7 +125,7 @@ class RecorridoTest {
         tap("Clientes"); see("1 cliente activo"); none("Nuevo"); rule.onAllNodes(hasText("Saldo total", substring = true)).assertCountEquals(0)
         icon("Leer tarjeta"); code(first); see("Tarjeta sin cliente"); see("Solo el gerente puede asignarla"); icon("Volver")
         icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); see("63,824.50"); none("Asignar saldo", "Editar cliente", "Mostrar PIN"); shot("44-cliente-vendedor")
-        tap("Retirar"); keys("24.50"); tap("Siguiente"); see("Autorizar retiro"); keys("9135"); tap("Retirar 24.50 CUP"); see("Retiro registrado"); tap("Volver al cliente"); see("63,800.00")
+        tap("Retirar"); keys("24.50"); tap("Siguiente"); see("Autorizar retiro"); keys("9135"); see("Retiro registrado"); tap("Volver al cliente"); see("63,800.00")
         tap("Ver historial"); see("Total retirado"); none("Total asignado", "Asignaciones"); icon("Volver"); tap("Inicio"); see("Retiros de hoy"); see("24.50")
     }
 }

@@ -9,7 +9,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo en CUP y permite asignar o retirar dinero, con recibo.
 - **USD a CUP:** las entregas se reciben en USD y se acreditan en CUP con la tasa de cambio de ese momento. Al abrir una tarjeta se descuenta además un porcentaje de apertura.
 - **Configuración:** el gerente define el importe inicial, la tasa de cambio y el porcentaje de apertura que aparecen ya escritos al asignar una tarjeta. La tasa aparece también al asignar saldo; si no hay ninguna configurada, se propone la última usada. Se pueden cambiar en cada asignación.
-- **Asignar y retirar en dos pasos:** quien atiende escribe el importe y toca «Siguiente». La pantalla siguiente se le muestra al cliente, que ve cuánto se le va a asignar o retirar y escribe su PIN en el mismo teléfono. El botón final solo se activa con el PIN correcto.
+- **Asignar y retirar en dos pasos:** quien atiende escribe el importe y toca «Siguiente». La pantalla siguiente se le muestra al cliente, que ve cuánto se le va a asignar o retirar y escribe su PIN en el mismo teléfono. Con el PIN correcto la operación se hace sola, sin tocar ningún botón.
 - **Tarjetas:** el gerente genera de 1 a 500 tarjetas a la vez, las ve por las dos caras, las exporta para la imprenta y marca las que ya se imprimieron.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.
@@ -65,13 +65,13 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Los totales de hoy empiezan de cero a medianoche. El gerente puede reiniciarlos antes en todos los teléfonos; no borra movimientos ni cambia saldos. «Recibido en USD» es lo entregado por los clientes, antes de descontar la apertura.
 - Cada tarjeta pertenece a un solo cliente. Una tarjeta sustituida queda anulada y no se puede volver a usar.
 - El PIN identifica al cliente. Solo el gerente lo ve en su ficha; el vendedor no, porque lo escribe el cliente. Para asignar o retirar saldo hay que escribirlo en la app; sin PIN no se puede hacer ninguna de las dos cosas, y el gerente se lo pone a quien no tenga. Después de asignar la tarjeta, solo el gerente lo cambia.
-- Al eliminar un cliente, sus tarjetas quedan libres para otro. El saldo se pierde. Sus movimientos se conservan en el servidor, pero no se ven en la app.
+- Al eliminar un cliente se borran para siempre sus datos, sus tarjetas y todos sus movimientos, en los teléfonos y en el servidor. El saldo se pierde, lo suyo deja de contar en los totales y sus tarjetas quedan libres para otro. En el servidor solo queda su identificador interno, sin ningún dato, para que los demás teléfonos también lo borren.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
 - El vendedor lee tarjetas, consulta clientes y retira saldo; ve solo los retiros. Todo lo demás es del gerente: registrar, editar y eliminar clientes, asignar saldo, tarjetas, usuarios y configuración. El servidor comprueba lo mismo.
 - En la base de datos los roles se llaman `master` (gerente) y `operator` (vendedor).
 - Con conexión, el servidor autoriza cada retiro. Si dos teléfonos intentan gastar el mismo saldo a la vez, solo pasa uno y el otro recibe el aviso.
 - Sin conexión se usa el último saldo conocido. Si dos teléfonos cobran así el mismo saldo, queda negativo y la app lo avisa.
-- Un movimiento no se edita ni se borra: se corrige con otro movimiento.
+- Un movimiento no se edita ni se borra suelto: se corrige con otro movimiento. Solo desaparece al eliminar a su cliente.
 
 ## Compilar
 
@@ -94,6 +94,8 @@ La APK queda en `app/build/outputs/apk/release/`. Para una versión nueva, sube 
 Los archivos `supabase/*.sql` se aplican en orden sobre una base vacía. Crea la cuenta del gerente en cuanto lo apliques: hasta entonces, quien conozca la dirección y la clave pública puede registrarla. La app solo lleva la clave pública. Las tablas están cerradas y todo pasa por las funciones `app_*`, que comprueban la sesión y el rol.
 
 Antes de aplicar `010_gerente_vendedor_y_tarjetas.sql` en una base en uso, comprueba que todos los teléfonos hayan sincronizado: desde ese momento el servidor rechaza las altas y las asignaciones de saldo que un vendedor tuviera en espera.
+
+`011_borrar_cliente.sql` borra también, para siempre, a los clientes eliminados con versiones anteriores, que hasta entonces se conservaban ocultos con sus movimientos. Saca antes una copia si necesitas ese historial.
 
 Nunca pongas la contraseña de la base de datos en este repositorio ni en la app.
 

@@ -14,7 +14,7 @@ const M = await rpc('app_register_first', { p_name: 'Master', p_username: 'Maste
 await falla(rpc('app_register_first', { p_name: 'X', p_username: 'otro', p_password: 'clave-otro1' }), /ya existe/);
 ok('solo se crea un primer gerente');
 
-for (const t of ['app_users', 'app_sessions', 'clients', 'cards', 'movements', 'app_settings', 'issued_cards'])
+for (const t of ['app_users', 'app_sessions', 'clients', 'cards', 'movements', 'app_settings', 'issued_cards', 'deleted_clients'])
   await falla(db.transaction(async x => { await x.exec('set local role anon'); await x.query(`select * from ${t}`); }), /permission denied/);
 await falla(rpc('app_auth', { p_token: M.token }), /permission denied/);
 await falla(rpc('app_apply_op', { u: null, op: {} }), /permission denied/);
@@ -126,10 +126,30 @@ const antes = r.cursor;
 r = await sync(O.token, [op('client_delete', { id: e1 })]); assert.match(r.results[0].error, /gerente/);
 r = await sync(M.token, [op('client_delete', { id: id() }), op('client_delete', { id: e1, at: Date.now() }), op('client_delete', { id: e1, at: Date.now() })]); assert.deepEqual(r.results.map(x => x.ok), [false, true, true]);
 r = await sync(M.token, [op('client_create', { id: e2, first_name: 'Leo', last_name: 'Gil' }), op('card_assign', { code: 'RC-000051-EEEE', client_id: e2 }), op('card_assign', { code: 'RC-000050-EEEE', client_id: e1 }), mov(e1, 'out', 100), viejo], antes);
-assert.deepEqual(r.results.map(x => x.ok), [true, true, false, false, true]); assert.match(r.results[3].error, /eliminado/);
-assert.deepEqual([r.clients.find(x => x.id === e1)].map(x => [x.deleted, x.active]), [[true, false]]); assert.equal(r.cards.find(x => x.code === 'RC-000051-EEEE').client_id, e2);
-r = await sync(M.token, [op('client_update', { id: e1, first_name: 'Eva', last_name: 'Paz', active: true })]); assert.match(r.results[0].error, /eliminado/); assert.equal(r.movements.filter(x => x.client_id === e1).length, 1);
-ok('eliminar cliente: solo el gerente, libera sus tarjetas y conserva los movimientos');
+// El movimiento viejo, reenviado, ya no se aplica: no puede quedar suelto.
+assert.deepEqual(r.results.map(x => x.ok), [true, true, false, false, false]); for (const i of [2, 3, 4]) assert.match(r.results[i].error, /eliminado/);
+assert.deepEqual(r.clients.find(x => x.id === e1), { id: e1, first_name: '', last_name: '', phone: '', whatsapp: '', pin: null, active: false, deleted: true, created_at: 0 }); assert.equal(r.cards.find(x => x.code === 'RC-000051-EEEE').client_id, e2);
+r = await sync(M.token, [op('client_update', { id: e1, first_name: 'Eva', last_name: 'Paz', active: true })]); assert.match(r.results[0].error, /eliminado/); assert.equal(r.movements.filter(x => x.client_id === e1).length, 0);
+r = await sync(M.token, [op('client_create', { id: e1, first_name: 'Eva', last_name: 'Paz' })]); assert.ok(r.results[0].ok); assert.deepEqual(r.clients.filter(x => x.id === e1).map(x => x.deleted), [true]);
+const quedan = async (bd, i) => (await bd.query('select (select count(*) from clients where id = $1)::int c, (select count(*) from cards where client_id = $1)::int k, (select count(*) from movements where client_id = $1)::int m, (select count(*) from deleted_clients where id = $1)::int d', [i])).rows[0];
+assert.deepEqual(await quedan(db, e1), { c: 0, k: 0, m: 0, d: 1 }); assert.deepEqual(await quedan(db, e2), { c: 1, k: 1, m: 0, d: 0 });
+let pag = [], cur = 0; do { r = await sync(O.token, [], cur, 1); pag.push(...r.clients.filter(x => x.deleted)); cur = r.cursor; } while (r.more); assert.deepEqual(pag.map(x => x.id), [e1]);
+ok('eliminar cliente: solo el gerente, borra tarjetas y movimientos, avisa a los demás y no reaparece');
+
+// Migracion 011 sobre una base en uso, con un cliente ya eliminado y otro vivo.
+{
+  const v = id(), w = id(); let tok, cursor;
+  const nueva = await crearBd({ '011_borrar_cliente.sql': async x => {
+    const f = async (sql, p) => (await x.query(sql, p)).rows[0].r;
+    tok = (await f("select app_register_first('M', 'master', 'clave-master') r")).token;
+    const ops = [v, w].flatMap((c, i) => [op('client_create', { id: c, first_name: 'Ana', last_name: 'Sol', pin: '123' + i }), op('card_assign', { code: 'RC-00000' + i + '-AAAA', client_id: c }), mov(c, 'in', 5000)]);
+    const a = await f('select app_sync($1, $2) r', [tok, JSON.stringify([...ops, op('client_delete', { id: v })])]); assert.ok(a.results.every(y => y.ok)); cursor = a.cursor;
+    assert.equal((await x.query('select 1 from movements where client_id = $1', [v])).rows.length, 1);
+  } });
+  assert.deepEqual(await quedan(nueva.db, v), { c: 0, k: 0, m: 0, d: 1 }); assert.deepEqual(await quedan(nueva.db, w), { c: 1, k: 1, m: 1, d: 0 });
+  const a = await nueva.rpc('app_sync', { p_token: tok, p_ops: [], p_cursor: cursor }); assert.deepEqual([a.clients.map(x => [x.id, x.deleted]), a.cards.length, a.movements.length], [[[v, true]], 0, 0]);
+}
+ok('la migración borra a los ya eliminados, avisa a los teléfonos y no toca a los demás');
 
 const p1 = id(), p2 = id(), alta = (i, pin) => op('client_create', { id: i, first_name: 'Pía', last_name: 'Sol', pin });
 const cambia = (pin, i = p1) => op('client_update', { id: i, first_name: 'Pía', last_name: 'Sol', active: true, pin });

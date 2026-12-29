@@ -117,7 +117,7 @@ fun EditClientScreen(c: ClientRow, pins: Set<String>, busy: Boolean, error: Stri
     }
     if (askDelete) Confirm("¿Eliminar a ${c.name}?", listOfNotNull(
         if (c.balance > 0) "Tiene ${Money.show(c.balance)} de saldo, que se pierden." else null,
-        "Desaparece de la app con su historial" + (c.cardCode?.let { ", y su tarjeta $it queda libre para otro cliente" } ?: "") + ".", "No se puede deshacer.").joinToString("\n\n"),
+        "Se borran para siempre sus datos y todos sus movimientos, que dejan de contar en los totales." + (c.cardCode?.let { " Su tarjeta $it queda libre para otro cliente." } ?: ""), "No se puede deshacer.").joinToString("\n\n"),
         "Eliminar", { askDelete = false; onDelete() }, { askDelete = false })
     if (ask) Confirm("¿Desactivar a ${c.name}?", "No podrá usar su tarjeta. Conserva su saldo de ${Money.show(c.balance)} y su historial, y puedes reactivarlo cuando quieras.", "Desactivar", { ask = false; onSave(saved, false) }, { ask = false })
 }
