@@ -54,8 +54,8 @@ import java.text.Normalizer
 private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
 
 @Composable
-private fun TitleRow(title: String, onNew: (() -> Unit)?) = Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-    H(title, 25, Modifier.weight(1f)); if (onNew != null) GhostButton("Nuevo", onNew, Modifier.width(118.dp), Ic.Plus, C.Gold, C.Gold, 48.dp)
+internal fun TitleRow(title: String, onNew: (() -> Unit)?, action: String = "Nuevo") = Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    H(title, 25, Modifier.weight(1f)); if (onNew != null) GhostButton(action, onNew, Modifier.width(126.dp), Ic.Plus, C.Gold, C.Gold, 48.dp)
 }
 
 @Composable
@@ -217,9 +217,9 @@ fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, on
 }
 
 @Composable
-fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onDismiss: (String) -> Unit) = Page(inBar = true) {
+fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onBack: () -> Unit, onDismiss: (String) -> Unit) = Page {
     val waiting = outbox.filter { it.error == null }; val bad = outbox.filter { it.error != null }
-    H("Conexión", 25, Modifier.padding(top = 8.dp)); Gap(18.dp)
+    Header("Conexión", onBack); Gap(18.dp)
     val (title, text) = when {
         s.syncing -> "Sincronizando" to "Enviando y recibiendo los últimos cambios."
         !s.online -> "Sin conexión" to "Puedes seguir trabajando. Los cambios se envían solos cuando vuelva la conexión."

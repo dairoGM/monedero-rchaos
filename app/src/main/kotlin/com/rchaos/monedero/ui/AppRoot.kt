@@ -169,7 +169,7 @@ fun AppRoot(vm: AppViewModel = hiltViewModel()) {
     }
 }
 
-private val TABS = setOf("home", "clients", "client/{id}", "users", "sync")
+private val TABS = setOf("home", "clients", "client/{id}", "users", "cards")
 /** Pantallas que solo existen para el gerente. */
 private val MANAGER_ONLY = setOf("new/{code}", "edit/{id}", "users", "user/{id}", "settings", "cards", "cards/new", "card/{code}")
 
@@ -263,7 +263,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 composable("cards") {
                     LaunchedEffect(Unit) { vm.loadCards() }
                     val context = LocalContext.current
-                    CardsScreen(ui.cards, ui.busy, ui.error, nav::popBackStack, { vm.loadCards() }, { go("cards/new") }, { vm.pickCards(ui.cards.picked); go("card/$it") }, vm::pickCards, vm::exportCards, vm::markCards) { share(context, ui.cards.saved) }
+                    CardsScreen(ui.cards, ui.busy, ui.error, { vm.loadCards() }, { go("cards/new") }, { vm.pickCards(ui.cards.picked); go("card/$it") }, vm::pickCards, vm::exportCards, vm::markCards) { share(context, ui.cards.saved) }
                 }
                 composable("cards/new") { NewCardsScreen(ui.busy, ui.error, nav::popBackStack) { n -> vm.createCards(n) { nav.popBackStack() } } }
                 composable("card/{code}") { e ->
@@ -301,11 +301,11 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("sync") {
                     val last by vm.wallet.lastSync.collectAsStateWithLifecycle(null)
-                    SyncScreen(sync, last, outbox) { vm.dismiss(it) }
+                    SyncScreen(sync, last, outbox, nav::popBackStack) { vm.dismiss(it) }
                 }
             }
         }
-        if (route in TABS) BottomBar(if (route == "client/{id}") "clients" else route.orEmpty(), me.isMaster, outbox.size, sync.online, go)
+        if (route in TABS) BottomBar(if (route == "client/{id}") "clients" else route.orEmpty(), me.isMaster, go)
     }
 }
 

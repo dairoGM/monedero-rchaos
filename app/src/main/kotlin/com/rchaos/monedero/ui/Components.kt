@@ -350,21 +350,20 @@ fun Keypad(keyHeight: Dp, dot: Boolean = true, onKey: (Char) -> Unit) = Column(v
 }
 
 @Composable
-fun BottomBar(current: String, isMaster: Boolean, badge: Int, online: Boolean, go: (String) -> Unit) = Box(Modifier.fillMaxWidth()) {
+fun BottomBar(current: String, isMaster: Boolean, go: (String) -> Unit) = Box(Modifier.fillMaxWidth()) {
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xFF121316))) {
         HorizontalDivider(color = C.Line)
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(72.dp).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            @Composable fun RowScope.tab(route: String, ic: Ic, label: String, n: Int = 0, w: Float = 1f, tint: Color? = null) {
-                val color = tint ?: if (current == route) C.Gold else C.Muted
-                Box(Modifier.weight(w).height(60.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { go(route) }, Alignment.Center) {
+            @Composable fun RowScope.tab(route: String, ic: Ic, label: String) {
+                val color = if (current == route) C.Gold else C.Muted
+                Box(Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { go(route) }, Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) { Icn(ic, color); Gap(4.dp); T(label, 12, color, if (current == route) W7 else W5, lines = 1) }
-                    if (n > 0) Box(Modifier.align(Alignment.TopCenter).offset(x = 15.dp, y = 2.dp).clip(CircleShape).background(C.Gold).padding(horizontal = 6.dp)) { T(if (n > 99) "99+" else "$n", 11, C.OnGold, W7) }
                 }
             }
-            tab("home", Ic.Home, "Inicio"); tab("clients", Ic.People, "Clientes")
+            tab("home", Ic.Home, "Inicio")
+            if (isMaster) tab("clients", Ic.People, "Clientes")
             Spacer(Modifier.width(66.dp))
-            if (isMaster) tab("users", Ic.Shield, "Usuarios")
-            tab("sync", if (online) Ic.Online else Ic.Offline, if (online) "En línea" else "Sin red", badge, if (isMaster) 1f else 2f, if (online) C.In else C.Out)
+            if (isMaster) { tab("users", Ic.Shield, "Usuarios"); tab("cards", Ic.Card, "Tarjetas") } else tab("clients", Ic.People, "Clientes")
         }
     }
     Box(

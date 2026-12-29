@@ -101,7 +101,7 @@ class RecorridoTest {
         type("Nombre y apellidos", "Ernesto"); type("Usuario", "gerente"); type("Contraseña inicial", "corta"); tap("Crear usuario")
         see("Escribe también los apellidos"); see("Ese usuario ya existe"); see("al menos 8 caracteres"); shot("24-usuario-errores")
         type("Nombre y apellidos", "Ernesto Ruiz"); type("Usuario", "ernesto"); type("Contraseña inicial", "clave-ernesto"); tap("Crear usuario"); see("Ernesto Ruiz")
-        tap("En línea"); see("Todo al día"); see("La sincronización es automática"); tap("Inicio"); icon("Configuración")
+        tap("Inicio"); tap("En línea"); see("Todo al día"); see("La sincronización es automática"); icon("Volver"); icon("Configuración")
         type("Porcentaje de apertura", "120"); see("menor que 100"); type("Porcentaje de apertura", "7.5"); type("Importe inicial", "20"); shot("29-configuracion-sin-tasa"); type("Tasa de cambio", "960"); see("17,760.00 CUP"); tap("Guardar cambios")
         see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000200-ABCD"); tap("Asignar saldo"); see("960 CUP"); keys("10"); see("9,600.00 CUP"); see("Escribir el PIN"); shot("33-asignar-tasa-propuesta"); icon("Volver"); see("Saldo disponible"); heard.clear(); tap("Inicio")
         see("120.00"); see("109,250.00"); see("300.50"); icon("Reiniciar totales"); see("Los saldos y el historial no cambian"); rule.onNode(isDialog()).captureRoboImage(System.getProperty("monedero.shots") + "/34-reiniciar.png"); tap("Reiniciar"); see("Desde las"); gone("109,250.00"); shot("35-totales-reiniciados"); see("Últimos movimientos")
@@ -113,7 +113,7 @@ class RecorridoTest {
         assertEquals(3, exported.size); exported.keys.forEach { see(it.removeSuffix(".png")) }
         tap("Marcar impresas"); see("3 tarjetas generadas, 0 por imprimir"); tap("Por imprimir"); see("No queda ninguna"); tap("Impresas")
         val first = exported.keys.min().removeSuffix(".png"); val line = hasText(first, substring = true) and hasClickAction(); wait(line); rule.onNode(line).performClick()
-        see("Anverso"); see("impresa el"); tap("Quitar marca de impresa"); see("Libre, por imprimir"); tap("Exportar imagen"); see("1 imagen guardada"); icon("Volver"); see("3 tarjetas generadas, 1 por imprimir"); icon("Volver")
+        see("Anverso"); see("impresa el"); tap("Quitar marca de impresa"); see("Libre, por imprimir"); tap("Exportar imagen"); see("1 imagen guardada"); icon("Volver"); see("3 tarjetas generadas, 1 por imprimir"); tap("Inicio")
         see("Últimos movimientos"); icon("Cerrar sesión")
         see("Iniciar sesión"); type("Usuario", "ernesto"); type("Contraseña", "clave-ernesto"); tap("Entrar")
         see("Crea tu contraseña"); type("Contraseña actual", "clave-ernesto"); type("Contraseña nueva", "nueva-ernesto"); type("Repite la contraseña nueva", "nueva-ernesto"); tap("Guardar y continuar")

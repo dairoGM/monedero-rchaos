@@ -14,7 +14,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.
 - **Usuarios:** gerentes y vendedores. El gerente crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
-- **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. La app siempre muestra si hay conexión, lo que está en espera y lo que el servidor rechazó.
+- **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. En Inicio se ve si hay conexión; al tocar ese estado aparece lo que está en espera y lo que el servidor rechazó.
 
 ## Tecnología
 
@@ -116,7 +116,7 @@ Las imágenes de cada pantalla quedan en `capturas/`.
 
 ## Tarjetas para la imprenta
 
-En la app, como gerente: **Inicio → Tarjetas → Generar**. Las nuevas quedan seleccionadas; «Exportar» guarda en la galería, en `Tarjetas RCHAOS`, una imagen PNG por tarjeta con el anverso arriba y el reverso debajo. Cada cara mide 2160 × 1438 píxeles, unos 640 ppp a 85.6 mm de ancho.
+En la app, como gerente: **Tarjetas → Generar**, en la barra inferior. Las nuevas quedan seleccionadas; «Exportar» guarda en la galería, en `Tarjetas RCHAOS`, una imagen PNG por tarjeta con el anverso arriba y el reverso debajo. Cada cara mide 2160 × 1438 píxeles, unos 640 ppp a 85.6 mm de ancho.
 
 - La numeración empieza en la 000101: de la 000001 a la 000100 son el primer lote, hecho con `tarjetas/generar.mjs`. No aparecen en la lista de la app, pero funcionan igual.
 - No uses `generar.mjs` para lotes nuevos: la app no conoce esos códigos y podría repetir el número.

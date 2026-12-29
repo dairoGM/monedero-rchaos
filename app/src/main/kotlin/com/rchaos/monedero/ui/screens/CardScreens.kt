@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -90,7 +88,7 @@ private fun ExportStatus(s: CardsState, error: String?, onShare: () -> Unit) {
 
 @Composable
 fun CardsScreen(
-    s: CardsState, busy: Boolean, error: String?, onBack: () -> Unit, onRetry: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
+    s: CardsState, busy: Boolean, error: String?, onRetry: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit,
     onPick: (Set<String>) -> Unit, onExport: (List<String>) -> Unit, onMark: (List<String>, Boolean) -> Unit, onShare: () -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -102,7 +100,7 @@ fun CardsScreen(
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(24.dp, 12.dp, 24.dp, 56.dp)) {
             item {
-                Header("Tarjetas", onBack) { GhostButton("Generar", onNew, Modifier.width(126.dp), Ic.Plus, C.Gold, C.Gold, 48.dp) }
+                TitleRow("Tarjetas", onNew, "Generar")
                 if (s.error != null) { Gap(12.dp); Alert("No se pudo cargar la lista", s.error); Gap(12.dp); GhostButton("Intentar de nuevo", onRetry, icon = Ic.Sync) }
                 else if (s.list == null) Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = C.Gold) }
                 else if (all.isEmpty()) T("Todavía no has generado tarjetas. Toca «Generar» para crear las primeras.", 15, C.Muted, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), align = TextAlign.Center)
@@ -116,9 +114,9 @@ fun CardsScreen(
             }
             items(shown, { it.code }) { c -> CardLine(c, c.code in s.picked, { on -> onPick(if (on) s.picked + c.code else s.picked - c.code) }) { onOpen(c.code) } }
         }
-        if (picked.isNotEmpty() || s.step != null || s.saved.isNotEmpty() || s.failed != null || error != null) Column(Modifier.fillMaxWidth().background(Color(0xFF121316))) {
+        if (picked.isNotEmpty() || s.step != null || s.saved.isNotEmpty() || s.failed != null || error != null) Column(Modifier.fillMaxWidth()) {
             HorizontalDivider(color = C.Line)
-            Column(Modifier.navigationBarsPadding().padding(24.dp, 14.dp), Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(24.dp, 14.dp), Arrangement.spacedBy(12.dp)) {
                 ExportStatus(s, error, onShare)
                 if (picked.isNotEmpty()) {
                     val done = picked.all { it.printedAt != null }

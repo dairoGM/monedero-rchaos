@@ -83,7 +83,12 @@ data class HomeState(val name: String, val online: Boolean, val pending: Int, va
 fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: Boolean = false, error: String? = null, onReset: () -> Unit = {}) = Page(inBar = true) {
     var ask by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23); NetStatus(s.online) }
+        Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23)
+            // Lleva a lo que esta en espera o fue rechazado.
+            Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Ver la conexión") { go("sync") }.padding(vertical = 8.dp)) {
+                if (s.online && s.pending > 0) NetStatus(true, "En línea, ${plural(s.pending, "cambio", "cambios")} en espera") else NetStatus(s.online)
+            }
+        }
         if (s.isMaster) { IconBtn(Ic.Gear, "Configuración", { go("settings") }, border = C.Line); Spacer(Modifier.width(8.dp)) }
         IconBtn(Ic.Exit, "Cerrar sesión", onLogout, border = C.Line)
     }
@@ -99,10 +104,6 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: B
         }
     }
     TotalsPanel(s.totals, s.since, if (s.isMaster) ({ ask = true }) else null, busy)
-    if (s.isMaster) Row(
-        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface).border(1.dp, C.Line, RoundedCornerShape(20.dp))
-            .clickable(role = Role.Button) { go("cards") }.padding(18.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically
-    ) { MoveIcon(Ic.Card, C.Gold); Column(Modifier.weight(1f)) { T("Tarjetas", 16, weight = W7); T("Generar, ver y exportar", 13, C.Muted) }; Icn(Ic.Next, C.Muted, 18.dp) }
     ErrorLine(error)
     H(if (s.isMaster) "Últimos movimientos" else "Últimos retiros", 16, Modifier.padding(top = 18.dp))
     if (s.recent.isEmpty()) T((if (s.isMaster) "Todavía no hay movimientos." else "Todavía no hay retiros.") + " Lee una tarjeta para empezar.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
