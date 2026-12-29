@@ -77,7 +77,10 @@ class RecorridoTest {
         type("Tasa de cambio", "950"); see("45,125.00 CUP"); see("−2.50 USD"); shot("28-apertura"); tap("Asignar tarjeta")
         see("Teléfono y WhatsApp"); see("+5353676370"); see("••••"); icon("Mostrar PIN"); see("4827"); shot("31-ficha-pin"); icon("Ocultar PIN"); see("••••"); see("Apertura"); see("50.00 USD a 950, −5 %"); see("45,125.00")
         tap("Asignar saldo"); see("950 CUP"); keys("20"); see("19,000.00 CUP"); tap("Tasa de cambio"); keys("960"); see("19,200.00 CUP"); icon("Borrar"); icon("Borrar"); keys("50"); see("19,000.00 CUP")
-        tap("Escribir el PIN"); keys("1111"); see("PIN inválido"); rule.onNode(hasText("Asignar 19,000.00 CUP")).assertIsNotEnabled(); keys("4827"); gone("PIN inválido"); tap("Asignar 19,000.00 CUP")
+        // Igual que el retiro: el cliente ve lo que se le asigna y escribe su PIN. Volver al importe borra lo escrito.
+        tap("Siguiente"); see("Autorizar asignación"); see("20.00 USD a 950 CUP"); none("Siguiente"); rule.onAllNodes(hasText("45,125.00", substring = true)).assertCountEquals(0); rule.onNode(hasText("Asignar 19,000.00 CUP")).assertIsNotEnabled()
+        keys("1111"); see("PIN inválido"); shot("60-asignar-pin-invalido"); rule.onNode(hasText("Asignar 19,000.00 CUP")).assertIsNotEnabled()
+        icon("Volver"); see("Importe recibido"); tap("Siguiente"); see("Escribe tu PIN"); wait(hasContentDescription("0 de 4 números")); keys("4827"); tap("Asignar 19,000.00 CUP")
         see("Saldo asignado"); see("1 USD = 950 CUP"); tap("Volver al cliente"); see("64,125.00")
         tap("Retirar"); keys("70000"); see("Saldo insuficiente"); rule.onNode(hasText("Siguiente")).assertIsNotEnabled(); repeat(5) { icon("Borrar") }; keys("300.50"); tap("Siguiente")
         // El cliente ve el importe, no su saldo, y escribe su PIN. Volver al importe borra lo escrito.
@@ -103,7 +106,7 @@ class RecorridoTest {
         type("Nombre y apellidos", "Ernesto Ruiz"); type("Usuario", "ernesto"); type("Contraseña inicial", "clave-ernesto"); tap("Crear usuario"); see("Ernesto Ruiz")
         tap("Inicio"); tap("En línea"); see("Todo al día"); see("La sincronización es automática"); icon("Volver"); icon("Configuración")
         type("Porcentaje de apertura", "120"); see("menor que 100"); type("Porcentaje de apertura", "7.5"); type("Importe inicial", "20"); shot("29-configuracion-sin-tasa"); type("Tasa de cambio", "960"); see("17,760.00 CUP"); tap("Guardar cambios")
-        see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000200-ABCD"); tap("Asignar saldo"); see("960 CUP"); keys("10"); see("9,600.00 CUP"); see("Escribir el PIN"); shot("33-asignar-tasa-propuesta"); icon("Volver"); see("Saldo disponible"); heard.clear(); tap("Inicio")
+        see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000200-ABCD"); tap("Asignar saldo"); see("960 CUP"); keys("10"); see("9,600.00 CUP"); see("Siguiente"); shot("33-asignar-tasa-propuesta"); icon("Volver"); see("Saldo disponible"); heard.clear(); tap("Inicio")
         see("120.00"); see("109,250.00"); see("300.50"); icon("Reiniciar totales"); see("Los saldos y el historial no cambian"); rule.onNode(isDialog()).captureRoboImage(System.getProperty("monedero.shots") + "/34-reiniciar.png"); tap("Reiniciar"); see("Desde las"); gone("109,250.00"); shot("35-totales-reiniciados"); see("Últimos movimientos")
         icon("Leer tarjeta"); code("RC-000300-ABCD"); see("Tarjeta libre"); wait(hasContentDescription("Porcentaje de apertura") and hasText("7.5")); wait(hasContentDescription("Importe recibido") and hasText("20")); wait(hasContentDescription("Tasa de cambio") and hasText("960")); see("17,760.00 CUP")
         type("Tasa de cambio", "970"); see("17,945.00 CUP"); icon("Volver")

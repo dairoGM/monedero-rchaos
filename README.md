@@ -9,7 +9,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Consultar y mover saldo:** si la tarjeta ya tiene cliente, muestra su saldo en CUP y permite asignar o retirar dinero, con recibo.
 - **USD a CUP:** las entregas se reciben en USD y se acreditan en CUP con la tasa de cambio de ese momento. Al abrir una tarjeta se descuenta además un porcentaje de apertura.
 - **Configuración:** el gerente define el importe inicial, la tasa de cambio y el porcentaje de apertura que aparecen ya escritos al asignar una tarjeta. La tasa aparece también al asignar saldo; si no hay ninguna configurada, se propone la última usada. Se pueden cambiar en cada asignación.
-- **Retiros en dos pasos:** quien atiende escribe el importe y toca «Siguiente». La pantalla siguiente se le muestra al cliente, que ve cuánto se le va a retirar y escribe su PIN en el mismo teléfono. El botón «Retirar» solo se activa con el PIN correcto.
+- **Asignar y retirar en dos pasos:** quien atiende escribe el importe y toca «Siguiente». La pantalla siguiente se le muestra al cliente, que ve cuánto se le va a asignar o retirar y escribe su PIN en el mismo teléfono. El botón final solo se activa con el PIN correcto.
 - **Tarjetas:** el gerente genera de 1 a 500 tarjetas a la vez, las ve por las dos caras, las exporta para la imprenta y marca las que ya se imprimieron.
 - **Historial:** asignaciones y retiros de cada cliente, con fecha, autor, filtros y totales.
 - **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.

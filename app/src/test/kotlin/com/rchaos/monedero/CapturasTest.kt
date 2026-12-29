@@ -67,7 +67,9 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "17-editar-cliente" to { EditClientScreen(yan, emptySet(), false, null, {}, { _, _ -> }, {}, {}) },
     "18-usuarios" to { bar("users") { UsersScreen(UsersState(users), {}, {}, {}) } }, "19-usuario" to { UserFormScreen(null, false, false, null, {}) { _, _, _, _, _ -> } },
     "20-sincronizar" to { SyncScreen(SyncState(online = false), now, queue, {}) {} },
-    "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _, _ -> }, "50", "4827") },
+    "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _, _ -> }, "50") },
+    "58-asignar-autorizar" to { DepositScreen(yan, 950_00, false, null, {}, { _, _, _ -> }, "50", "48") },
+    "59-asignar-error" to { DepositScreen(yan, 950_00, false, "PIN inválido", {}, { _, _, _ -> }, "10526.31", "4827") },
     "26-configuracion" to { SettingsScreen(OpeningDefaults(rate = 950_00), false, null, {}) {} },
     "27-recibo-asignar" to { mv("8", true, 45_125_00, 0).copy(usd = 50_00, rate = 950_00, fee = 5_00).let { ReceiptScreen(Receipt(it, yan, 0), true, {}, {}) } },
     "21-por-revisar" to { SyncScreen(SyncState(), now, listOf(op(9, Op.CARD_ASSIGN, "Beto Sosa", "Tarjeta RC-000001-AAAA", "La tarjeta RC-000001-AAAA ya pertenece a Ana Ruiz")), {}) {} }

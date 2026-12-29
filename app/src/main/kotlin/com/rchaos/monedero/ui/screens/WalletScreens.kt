@@ -61,7 +61,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rchaos.monedero.R
@@ -324,7 +323,7 @@ fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit
     val short = cents > c.balance
     val back = { if (!busy) { handed = false; pin = "" } }
     BackHandler(handed, back)
-    if (handed) PinPage(c, cents, pin, busy, error ?: if (short) "Saldo insuficiente" else null, back, { pin = pressPin(pin, it, c) }, { onSave(cents, note, pin) }, enabled = !short && pin.isNotEmpty() && pin == c.pin)
+    if (handed) PinPage(c, "Autorizar retiro", "Se van a retirar de tu saldo", null, "Retirar", cents, pin, busy, error ?: if (short) "Saldo insuficiente" else null, back, { pin = pressPin(pin, it, c) }, { onSave(cents, note, pin) }, enabled = !short && pin.isNotEmpty() && pin == c.pin)
     else KeypadPage("Retirar saldo", c, onBack, { text = Money.press(text, it) }, { GoldButton("Siguiente", { handed = true }, enabled = cents > 0 && !short && c.pin.isNotEmpty()) }) {
         T("Monto a retirar", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
         Big(Money.typing(text), "CUP", if (text.length > 7) 38 else 48, if (short) C.Out else if (text.isEmpty()) C.Muted else C.Text, Modifier.fillMaxWidth(), TextAlign.Center)
@@ -339,59 +338,57 @@ fun AmountScreen(c: ClientRow, busy: Boolean, error: String?, onBack: () -> Unit
     }
 }
 
-/** Lo que ve el cliente: cuanto se le va a retirar y donde escribir su PIN. No muestra su saldo. */
+/** Lo que ve el cliente: cuanto se le va a retirar o asignar y donde escribir su PIN. No muestra su saldo. */
 @Composable
-private fun PinPage(c: ClientRow, cents: Long, pin: String, busy: Boolean, error: String?, onBack: () -> Unit, onKey: (Char) -> Unit, onSave: () -> Unit, enabled: Boolean) =
+private fun PinPage(c: ClientRow, title: String, lead: String, detail: String?, verb: String, cents: Long, pin: String, busy: Boolean, error: String?, onBack: () -> Unit, onKey: (Char) -> Unit, onSave: () -> Unit, enabled: Boolean) =
     BoxWithConstraints(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding()) {
         val key = ((maxHeight - 430.dp) / 4).coerceIn(46.dp, 62.dp); val wrong = isWrong(pin, c)
         Column(Modifier.fillMaxSize().padding(24.dp, 12.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                Header("Autorizar retiro", onBack); Gap(6.dp)
+                Header(title, onBack); Gap(6.dp)
                 T(c.name, 16, weight = W6, align = TextAlign.Center, lines = 1); Gap(10.dp)
-                T("Se van a retirar de tu saldo", 14, C.Muted, align = TextAlign.Center)
-                Big(Money.num(cents), "CUP", if (cents >= 100_000_00L) 34 else 44, C.Gold, Modifier.fillMaxWidth(), TextAlign.Center); Gap(14.dp)
+                T(lead, 14, C.Muted, align = TextAlign.Center)
+                Big(Money.num(cents), "CUP", if (cents >= 100_000_00L) 34 else 44, C.Gold, Modifier.fillMaxWidth(), TextAlign.Center)
+                if (detail != null) T(detail, 14, C.Muted, align = TextAlign.Center)
+                Gap(14.dp)
                 if (error != null) { Alert(error, ""); Gap(14.dp) }
                 // Con un aviso delante no se repite la indicacion: en telefonos pequeños taparia los puntos del PIN.
                 if (error == null || wrong) { T(if (wrong) "PIN inválido" else "Escribe tu PIN para autorizarlo", 16, if (wrong) C.Out else C.Text, W6, align = TextAlign.Center); Gap(14.dp) }
-                PinDots(pin, wrong, 18.dp, 20.dp)
+                PinDots(pin, wrong)
             }
-            Keypad(key, dot = false, onKey); Gap(12.dp); GoldButton("Retirar " + Money.show(cents), onSave, enabled = enabled, busy = busy)
+            Keypad(key, dot = false, onKey); Gap(12.dp); GoldButton(verb + " " + Money.show(cents), onSave, enabled = enabled, busy = busy)
         }
     }
 
 @Composable
-private fun PinDots(pin: String, wrong: Boolean, size: Dp, gap: Dp) = Row(Modifier.clearAndSetSemantics { contentDescription = "${pin.length} de 4 números" }, Arrangement.spacedBy(gap)) {
-    repeat(4) { i -> Box(Modifier.size(size).clip(CircleShape).then(if (i < pin.length) Modifier.background(if (wrong) C.Out else C.Text) else Modifier.border(1.5.dp, C.LineStrong, CircleShape))) }
+private fun PinDots(pin: String, wrong: Boolean) = Row(Modifier.clearAndSetSemantics { contentDescription = "${pin.length} de 4 números" }, Arrangement.spacedBy(20.dp)) {
+    repeat(4) { i -> Box(Modifier.size(18.dp).clip(CircleShape).then(if (i < pin.length) Modifier.background(if (wrong) C.Out else C.Text) else Modifier.border(1.5.dp, C.LineStrong, CircleShape))) }
 }
 
 private const val USD = 0
 private const val RATE = 1
-private const val PIN = 2
 
-/** Asignacion: entra en USD y se acredita en CUP con [defaultRate], que se puede cambiar. Exige el PIN del cliente. El teclado escribe en la casilla marcada. */
+/** Asignacion, en los mismos dos pasos que el retiro. Entra en USD y se acredita en CUP con [defaultRate], que se puede cambiar. El teclado escribe en la casilla marcada. [initialPin] abre el segundo paso. */
 @Composable
-fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Exchange, String, String) -> Unit, initialUsd: String = "", initialPin: String = "") {
+fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String?, onBack: () -> Unit, onSave: (Exchange, String, String) -> Unit, initialUsd: String = "", initialPin: String? = null) {
     var usd by rememberSaveable { mutableStateOf(initialUsd) }
     var rate by rememberSaveable { mutableStateOf(defaultRate?.let(Money::typed).orEmpty()) }
     // La primera cifra sustituye la tasa propuesta; con "borrar" se corrige.
     var proposed by rememberSaveable { mutableStateOf(defaultRate != null) }
-    var pin by rememberSaveable { mutableStateOf(initialPin) }
-    var box by rememberSaveable { mutableIntStateOf(if (initialPin.isEmpty()) USD else PIN) }
+    var pin by rememberSaveable { mutableStateOf(initialPin.orEmpty()) }
+    var handed by rememberSaveable { mutableStateOf(initialPin != null) }
+    var box by rememberSaveable { mutableIntStateOf(USD) }
     var note by rememberSaveable { mutableStateOf("") }
     val ex = Exchange(Money.parse(usd), Money.parse(rate))
     val ready = ex.cents in 1..Money.MAX_CENTS
-    KeypadPage("Asignar saldo", c, onBack, {
-        when (box) {
-            RATE -> { rate = Money.press(if (proposed && it != '<') "" else rate, it); proposed = false }
-            PIN -> pin = pressPin(pin, it, c)
-            else -> usd = Money.press(usd, it)
-        }
+    val back = { if (!busy) { handed = false; pin = "" } }
+    BackHandler(handed, back)
+    if (handed) PinPage(c, "Autorizar asignación", "Se van a sumar a tu saldo", "${Money.usd(ex.usd)} a ${Money.short(ex.rate)} CUP", "Asignar", ex.cents, pin, busy, error, back, { pin = pressPin(pin, it, c) }, { onSave(ex, note, pin) }, enabled = ready && pin.isNotEmpty() && pin == c.pin)
+    else KeypadPage("Asignar saldo", c, onBack, {
+        if (box == RATE) { rate = Money.press(if (proposed && it != '<') "" else rate, it); proposed = false } else usd = Money.press(usd, it)
     }, {
-        when {
-            ex.usd > 0 && ex.rate == 0L && box != RATE -> GoldButton("Escribir la tasa", { box = RATE })
-            ready && c.pin.isNotEmpty() && pin.length < 4 && box != PIN -> GoldButton("Escribir el PIN", { box = PIN })
-            else -> GoldButton("Asignar" + if (ready) " " + Money.show(ex.cents) else "", { onSave(ex, note, pin) }, enabled = ready && c.pin.isNotEmpty() && pin == c.pin, busy = busy)
-        }
+        if (ex.usd > 0 && ex.rate == 0L && box != RATE) GoldButton("Escribir la tasa", { box = RATE })
+        else GoldButton("Siguiente", { handed = true }, enabled = ready && c.pin.isNotEmpty())
     }) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             KeypadBox("Importe recibido", usd, "USD", box == USD, Modifier.weight(1f)) { box = USD }
@@ -402,7 +399,6 @@ fun DepositScreen(c: ClientRow, defaultRate: Long?, busy: Boolean, error: String
         if (c.pin.isEmpty()) NoPin()
         else if (ex.cents > Money.MAX_CENTS) Alert("El importe es demasiado grande", "")
         else {
-            PinBox(pin, box == PIN, isWrong(pin, c)) { box = PIN }; Gap(10.dp)
             NoteField(note, "Nota (opcional), ej.: pago en efectivo") { note = it }
             Row(Modifier.padding(4.dp, 10.dp, 4.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) { T("Se acredita", 15, C.Muted, modifier = Modifier.weight(1f)); T(Money.show(ex.cents), 18, C.In, W7) }
             BalanceAfter(c.balance + ex.cents)
@@ -437,16 +433,6 @@ private fun pressPin(pin: String, key: Char, c: ClientRow): String = when {
 
 @Composable
 private fun NoPin() = Alert("Este cliente no tiene PIN", "Es obligatorio para asignar y retirar saldo. El gerente puede ponérselo en Editar cliente.")
-
-/** PIN que dice el cliente; no se muestra. */
-@Composable
-private fun PinBox(pin: String, on: Boolean, wrong: Boolean, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(if (on) C.GoldTint else C.Surface).border(1.dp, if (wrong) C.Out else if (on) C.Gold else C.Line, RoundedCornerShape(16.dp))
-        .selectable(on, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
-) {
-    T(if (wrong) "PIN inválido" else "PIN del cliente", 14, if (wrong) C.Out else if (on) C.Gold else C.Muted, W6, Modifier.weight(1f), lines = 1)
-    PinDots(pin, wrong, 12.dp, 12.dp)
-}
 
 @Composable
 private fun KeypadPage(title: String, c: ClientRow, onBack: () -> Unit, onKey: (Char) -> Unit, button: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) =
