@@ -166,7 +166,7 @@ fun CardViewScreen(c: IssuedCard, s: CardsState, busy: Boolean, error: String?, 
 }) {
     Header("Tarjeta", onBack); T(c.code, 24, C.Gold, W7, spacing = 1.sp); Gap(2.dp); T(statusOf(c), 14, C.Muted)
     CardFaces(c.code)
-    Gap(14.dp); T("La exportación junta las dos caras en una imagen PNG sin pérdida, a unos 640 ppp.", 13, C.Muted)
+    Gap(14.dp); T("La exportación junta las dos caras en una imagen PNG sin pérdida. Cada cara mide ${CardArt.WIDTH_MM} × ${CardArt.HEIGHT_MM} mm.", 13, C.Muted)
 }
 
 @Composable

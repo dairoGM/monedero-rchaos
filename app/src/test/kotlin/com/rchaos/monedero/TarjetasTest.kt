@@ -44,7 +44,9 @@ class TarjetasTest {
             assertEquals(CardArt.W, b.width); assertEquals(2 * CardArt.H + CardArt.GAP, b.height)
             // El QR solo esta en el reverso, que va abajo.
             assertEquals(code, read(Bitmap.createBitmap(b, 0, CardArt.H + CardArt.GAP, CardArt.W, CardArt.H)))
-            assertEquals("pHYs", String(png, 37, 4)); assertEquals(25_234, ByteBuffer.wrap(png, 41, 4).int)
+            // Cada cara mide lo que pidio la imprenta: 83.729 x 53.915 mm.
+            assertEquals("pHYs", String(png, 37, 4)); fun mm(px: Int, at: Int) = px * 1000.0 / ByteBuffer.wrap(png, at, 4).int
+            assertEquals(83.729, mm(CardArt.W, 41), .005); assertEquals(53.915, mm(CardArt.H, 45), .005)
         }
         File(System.getProperty("monedero.shots"), "58-exportada.png").writeBytes(files.values.first())
     }

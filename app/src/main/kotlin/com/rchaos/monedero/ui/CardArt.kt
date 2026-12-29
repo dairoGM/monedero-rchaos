@@ -25,13 +25,16 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
+import kotlin.math.roundToInt
 
 /**
  * Dibuja las dos caras de una tarjeta. El fondo es el arte aprobado; el codigo y el QR se dibujan
- * encima. [sample] reduce la imagen para verla en pantalla: 1 es el tamaño de imprenta.
+ * encima. El arte es algo mas alto que la tarjeta: se recorta por igual arriba y abajo, sin deformarlo.
+ * [sample] reduce la imagen para verla en pantalla: 1 es el tamaño de imprenta.
  */
 class CardArt(private val context: Context, private val sample: Int = 1) {
     private fun load(id: Int) = BitmapFactory.decodeResource(context.resources, id, BitmapFactory.Options().apply { inScaled = false; inSampleSize = sample })
+        .let { full -> Bitmap.createBitmap(full, 0, CUT / sample, W / sample, H / sample).also { full.recycle() } }
     val front: Bitmap by lazy { load(R.drawable.tarjeta_impresion_frente) }
     private val blank: Bitmap by lazy { load(R.drawable.tarjeta_impresion_reverso) }
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -55,30 +58,36 @@ class CardArt(private val context: Context, private val sample: Int = 1) {
 
     private fun Canvas.drawBack(code: String) {
         drawBitmap(blank, null, FACE, smooth)
-        drawText(code, 631.5f, 1096f, ink)
+        drawText(code, 631.5f, 1096f - CUT, ink)
         val qr = Encoder.encode(code, ErrorCorrectionLevel.M).matrix
         val m = QR_SIZE / qr.width
         for (y in 0 until qr.height) for (x in 0 until qr.width) if (qr.get(x, y).toInt() == 1) drawRect(QR_X + x * m, QR_Y + y * m, QR_X + (x + 1) * m, QR_Y + (y + 1) * m, black)
     }
 
     companion object {
+        /** Medidas de cada cara impresa, en milimetros. */
+        const val WIDTH_MM = 83.729
+        const val HEIGHT_MM = 53.915
         const val W = 2160
-        const val H = 1438
+        const val H = 1391
+        /** Lo que se quita del arte, de 1438 de alto, por arriba; por abajo, un pixel mas. */
+        private const val CUT = 23
         /** Separacion blanca entre las dos caras. */
         const val GAP = 80
         private const val QR_X = 1614f
-        private const val QR_Y = 709f
+        private const val QR_Y = 709f - CUT
         private const val QR_SIZE = 336f
         private val FACE = RectF(0f, 0f, W.toFloat(), H.toFloat())
-        /** Puntos por metro para que la tarjeta mida 85.6 mm de ancho: unos 640 ppp. */
-        private const val PER_METRE = 25_234
+        /** Pixeles por metro para que cada cara mida lo indicado: unos 655 ppp. */
+        private val PER_METRE_X = (W * 1000 / WIDTH_MM).roundToInt()
+        private val PER_METRE_Y = (H * 1000 / HEIGHT_MM).roundToInt()
 
         fun newSheet(): Bitmap = Bitmap.createBitmap(W, 2 * H + GAP, Bitmap.Config.ARGB_8888)
 
         /** PNG sin perdida con el tamaño fisico anotado (bloque pHYs), que Android no escribe. */
         fun png(b: Bitmap): ByteArray {
             val raw = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-            val body = ByteBuffer.allocate(13).put("pHYs".toByteArray()).putInt(PER_METRE).putInt(PER_METRE).put(1).array()
+            val body = ByteBuffer.allocate(13).put("pHYs".toByteArray()).putInt(PER_METRE_X).putInt(PER_METRE_Y).put(1).array()
             val chunk = ByteBuffer.allocate(21).putInt(9).put(body).putInt(CRC32().apply { update(body) }.value.toInt()).array()
             // Va detras de la firma (8 bytes) y de IHDR (25).
             return raw.copyOfRange(0, 33) + chunk + raw.copyOfRange(33, raw.size)

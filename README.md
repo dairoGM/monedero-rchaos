@@ -116,9 +116,10 @@ Las imágenes de cada pantalla quedan en `capturas/`.
 
 ## Tarjetas para la imprenta
 
-En la app, como gerente: **Tarjetas → Generar**, en la barra inferior. Las nuevas quedan seleccionadas; «Exportar» guarda en la galería, en `Tarjetas RCHAOS`, una imagen PNG por tarjeta con el anverso arriba y el reverso debajo. Cada cara mide 2160 × 1438 píxeles, unos 640 ppp a 85.6 mm de ancho.
+En la app, como gerente: **Tarjetas → Generar**, en la barra inferior. Las nuevas quedan seleccionadas; «Exportar» guarda en la galería, en `Tarjetas RCHAOS`, una imagen PNG por tarjeta con el anverso arriba y el reverso debajo. Cada cara mide 83.729 × 53.915 mm: 2160 × 1391 píxeles, unos 655 ppp. Entre las dos hay una franja blanca de 80 píxeles, unos 3.1 mm.
 
 - La numeración empieza en la 000101: de la 000001 a la 000100 son el primer lote, hecho con `tarjetas/generar.mjs`. No aparecen en la lista de la app, pero funcionan igual.
 - No uses `generar.mjs` para lotes nuevos: la app no conoce esos códigos y podría repetir el número.
-- El arte es algo más alto que una tarjeta estándar (1.50 de proporción frente a 1.586). Acuerda con la imprenta si recorta o ajusta.
+- El arte original es algo más alto que esa medida: la app recorta unos 0.9 mm de fondo por arriba y por abajo, sin deformarlo.
+- Imprime al 100 %, sin ajustar a la página. Las medidas van anotadas en el PNG: si se envía por WhatsApp como foto, se pierden; envíalo como documento.
 - Prueba una tarjeta impresa antes de encargar el lote.
