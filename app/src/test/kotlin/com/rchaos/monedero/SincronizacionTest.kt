@@ -202,8 +202,37 @@ class SincronizacionTest {
         listOf(a, b).map { p -> async(Dispatchers.IO) { p.engine.sync() } }.awaitAll()
         val errors = listOf(a to ra, b to rb).map { (p, r) -> try { p.wallet.settle(r); null } catch (e: AppError.Rejected) { e.message } }
         assertEquals(1, errors.count { it == null })
-        assertEquals("No se cobró: otro teléfono acaba de usar ese saldo. Disponible: 0.00 CUP", errors.single { it != null })
+        assertEquals("No se cobró: el saldo ya no alcanza. Disponible: 0.00 CUP", errors.single { it != null })
         for (p in listOf(a, b)) { p.engine.sync(); assertEquals(0L, p.balance(id)); assertEquals(2, p.wallet.movements(id).first().size); assertTrue(p.outbox().isEmpty()) }
+    }
+
+    @Test fun movimientosBorradosAManoEnElServidor() = runBlocking {
+        val (a, b) = pair(page = 2)
+        val ana = a.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); val beto = a.wallet.createClient("Beto", "Sosa", "RC-000002-BBBB")
+        a.wallet.addMovement(ana, true, 50_00, ""); a.wallet.addMovement(ana, false, 5_00, ""); a.engine.sync(); b.engine.sync()
+        post("__vaciar")
+        // Lo que llega despues del borrado se conserva, aunque ocupe varias paginas.
+        repeat(5) { a.wallet.addMovement(beto, true, 10_00, "") }; a.engine.sync(); b.engine.sync()
+        assertEquals(45_00, b.balance(ana)); assertEquals(50_00, b.balance(beto))
+
+        val r = b.wallet.addMovement(ana, false, 15_00, "", strict = true)
+        // Lo que se cobra mientras tanto sin esperar respuesta tampoco se pierde.
+        val later = b.wallet.addMovement(beto, false, 1_00, "").movement.id
+        b.engine.sync()
+        val error = try { b.wallet.settle(r); null } catch (e: AppError.Rejected) { e.message }
+        assertEquals("No se cobró: el saldo ya no alcanza. Disponible: 0.00 CUP", error)
+        assertEquals(0L, b.balance(ana)); assertTrue(b.wallet.movements(ana).first().isEmpty()); assertTrue(b.outbox().isEmpty())
+        assertEquals(49_00, b.balance(beto)); assertEquals(6, b.wallet.movements(beto).first().size); assertTrue(b.wallet.movements(beto).first().any { it.id == later })
+        rejects("Saldo insuficiente. Disponible: 0.00 CUP") { b.wallet.addMovement(ana, false, 15_00, "", strict = true) }
+
+        // El otro telefono: la descarga completa quedo a medias al cerrarse la app, con un retiro aun sin enviar.
+        a.db.dao().putMeta(MetaEntity(SyncEngine.REBUILD, 1)); a.wallet.addMovement(beto, false, 2_00, "")
+        rejects("servidor") { a.offline.sync() }
+        assertEquals(45_00, a.balance(ana)); assertEquals(48_00, a.balance(beto))
+        a.engine.sync(); assertEquals(0L, a.balance(ana)); assertEquals(47_00, a.balance(beto)); assertEquals(0L, a.db.dao().meta(SyncEngine.REBUILD))
+        a.wallet.addMovement(ana, true, 20_00, ""); a.engine.sync(); b.engine.sync()
+        val ok = b.wallet.addMovement(ana, false, 15_00, "", strict = true); b.engine.sync(); b.wallet.settle(ok); a.engine.sync()
+        for (p in listOf(a, b)) { assertEquals(5_00, p.balance(ana)); assertEquals(47_00, p.balance(beto)); assertTrue(p.outbox().isEmpty()) }
     }
 
     @Test fun siSeCortaDuranteElRetiroQuedaComoSinConexion() = runBlocking {

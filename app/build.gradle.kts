@@ -27,8 +27,8 @@ android {
         applicationId = "com.rchaos.monedero"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.8.5"
+        versionCode = 20
+        versionName = "1.8.6"
         buildConfigField("String", "SUPABASE_URL", "\"${supabase.getProperty("url")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${supabase.getProperty("key")}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

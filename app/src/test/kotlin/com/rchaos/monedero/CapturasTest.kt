@@ -59,7 +59,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "10-cliente-negativo" to { bar("clients") { ClientScreen(yan.copy(balance = -40_00, cardCode = null), emptyList(), false, {}, {}) } },
     "11-retirar" to { AmountScreen(yan, false, null, {}, { _, _, _ -> }, "1200", "4827") }, "12-insuficiente" to { AmountScreen(yan, false, null, {}, { _, _, _ -> }, "5000") },
     "38-retirar-pin-mal" to { AmountScreen(yan, false, null, {}, { _, _, _ -> }, "1200", "4820") }, "39-retirar-sin-pin" to { AmountScreen(yan.copy(pin = ""), false, null, {}, { _, _, _ -> }, "1200") },
-    "40-retirar-error" to { AmountScreen(yan, false, "No se cobró: otro teléfono acaba de usar ese saldo. Disponible: 4,500.00 CUP", {}, { _, _, _ -> }, "1200", "4827") },
+    "40-retirar-error" to { AmountScreen(yan, false, "No se cobró: el saldo ya no alcanza. Disponible: 500.00 CUP", {}, { _, _, _ -> }, "1200", "4827") },
     "13-asignar" to { DepositScreen(yan, null, false, null, {}, { _, _, _ -> }, "50") },
     "36-asignar-pin-mal" to { DepositScreen(yan, 950_00, false, null, {}, { _, _, _ -> }, "50", "4820") }, "37-asignar-sin-pin" to { DepositScreen(yan.copy(pin = ""), 950_00, false, null, {}, { _, _, _ -> }, "50") },
     "14-recibo" to { ReceiptScreen(Receipt(mv("5", false, 1200_00, 0, 1), yan, 4500_00), false, {}, {}) },

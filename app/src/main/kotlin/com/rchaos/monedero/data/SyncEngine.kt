@@ -13,16 +13,24 @@ import kotlinx.coroutines.sync.withLock
  * Cada operacion se envia con la sesion de quien la hizo. Si esa sesion ya no vale
  * (cuenta desactivada o clave cambiada), la envia el gerente en su nombre. Mientras
  * nadie pueda enviarla la cola se detiene ahi: las siguientes podrian depender de ella.
+ *
+ * Si el servidor rechaza un retiro por falta de saldo, este telefono puede tener movimientos
+ * que alli ya no existen: se descarga todo de nuevo y se quitan los que no lleguen.
  */
 class SyncEngine(private val api: Api, private val db: WalletDb, private val session: SessionStore, private val pageSize: Int = 1000) {
     private val dao = db.dao()
     private val mutex = Mutex()
+    /** Movimientos recibidos desde que se empezo a descargar; solo sirve para [REBUILD]. */
+    private val received = mutableSetOf<String>()
 
     /** Devuelve false si quedaron cambios que necesitan que entre su autor o el gerente. */
     suspend fun sync(): Boolean = mutex.withLock {
         val me = session.currentAccount() ?: throw AppError.Unauthorized()
         val myToken = me.token!!
         var blocked = false
+        // Si la descarga completa se corto a medias no se sabe que habia llegado: empieza otra vez.
+        received.clear()
+        if (dao.meta(REBUILD) == 1L) dao.putMeta(MetaEntity(CURSOR, 0))
         while (true) {
             val pending = if (blocked) emptyList() else dao.pending()
             val author = pending.firstOrNull()?.authorId
@@ -47,12 +55,19 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
             val again = apply(run, res)
             if (!again && !res.more && run.size == pending.size) break
         }
+        if (dao.meta(REBUILD) == 1L) dropMissing()
         dao.putMeta(MetaEntity(LAST_SYNC, System.currentTimeMillis())); seen()
         !blocked
     }
 
     /** Anota que en este momento hay conexion. */
     suspend fun seen() = dao.putMeta(MetaEntity(LAST_ONLINE, System.currentTimeMillis()))
+
+    /** Quita los movimientos confirmados que el servidor ya no tiene. Los pendientes y los rechazados se quedan. */
+    private suspend fun dropMissing() = db.withTransaction {
+        (dao.syncedMovements() - received).forEach { dao.dropMovement(it) }
+        dao.putMeta(MetaEntity(REBUILD, 0))
+    }
 
     private fun List<OutboxEntity>.json(by: String?) = JsonArray().also { arr ->
         forEach { op ->
@@ -76,7 +91,10 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
             } else if (dao.payload(op.opId) == op.payload) { // Si cambio mientras se enviaba, se vuelve a enviar.
                 dao.reject(op.opId, r.error ?: "Rechazado por el servidor")
                 when (op.type) {
-                    Op.MOVEMENT -> dao.setMovementStatus(op.ref, MovementStatus.REJECTED)
+                    Op.MOVEMENT -> {
+                        dao.setMovementStatus(op.ref, MovementStatus.REJECTED)
+                        if (r.error.orEmpty().startsWith(NO_FUNDS)) { dao.putMeta(MetaEntity(REBUILD, 1)); reload = true }
+                    }
                     Op.CARD_ASSIGN -> { dao.dropCard(op.ref, op.clientId); reload = true }
                     else -> reload = true
                 }
@@ -99,6 +117,7 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
         dao.putMovements(res.movements.filter { it.clientId !in deleting }.map {
             MovementEntity(it.id, it.clientId, it.cardCode, it.type == "in", it.cents, it.note, it.at, it.by, MovementStatus.SYNCED, it.usd, it.rate, it.fee)
         })
+        if (reload) received.clear() else res.movements.mapTo(received) { it.id }
         res.settings?.let { s -> dao.putOpening(s.defaults()); s.totalsFrom?.let { dao.putMeta(MetaEntity(TOTALS_FROM, it)) } }
         dao.putMeta(MetaEntity(CURSOR, if (reload) 0 else res.cursor))
         reload
@@ -106,6 +125,10 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
 
     companion object {
         const val CURSOR = "cursor"
+        /** 1 mientras falte terminar una descarga completa. */
+        const val REBUILD = "rebuild"
+        /** Asi empieza el rechazo de app_apply_op cuando el retiro supera el saldo del servidor. */
+        const val NO_FUNDS = "Saldo insuficiente"
         const val LAST_SYNC = "last_sync"
         const val LAST_ONLINE = "last_online"
         const val OPENING_FEE = "opening_fee"

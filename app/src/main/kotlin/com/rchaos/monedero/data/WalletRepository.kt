@@ -153,8 +153,9 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
                 return@withTransaction null
             }
             dao.dequeue(op.opId); dao.dropMovement(r.movement.id)
-            if (!op.error.startsWith("Saldo insuficiente")) op.error
-            else "No se cobró: otro teléfono acaba de usar ese saldo. Disponible: ${Money.show(dao.clientNow(r.client.id)?.balance ?: 0)}"
+            // El saldo que vale es el del servidor, que viene en su respuesta: el de este telefono puede estar atrasado.
+            if (!op.error.startsWith(SyncEngine.NO_FUNDS)) op.error
+            else "No se cobró: el saldo ya no alcanza. ${op.error.substringAfter(". ")}"
         }
         if (error != null) throw AppError.Rejected(error)
     }

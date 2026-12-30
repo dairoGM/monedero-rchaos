@@ -97,6 +97,7 @@ interface WalletDao {
     @Transaction suspend fun purgeClient(id: String) { dropMovements(id); dropCards(id); dropClient(id) }
     @Query("UPDATE movements SET status = :status WHERE id = :id") suspend fun setMovementStatus(id: String, status: Int)
     @Query("DELETE FROM movements WHERE id = :id") suspend fun dropMovement(id: String)
+    @Query("SELECT id FROM movements WHERE status = 0") suspend fun syncedMovements(): List<String>
 
     /** Ultima tasa usada en cualquier telefono. */
     @Query("SELECT rate FROM movements WHERE rate IS NOT NULL AND status < 2 ORDER BY at DESC, id DESC LIMIT 1") fun lastRate(): Flow<Long?>

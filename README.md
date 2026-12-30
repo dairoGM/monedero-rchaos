@@ -70,6 +70,8 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - El vendedor lee tarjetas, consulta clientes y retira saldo; ve solo los retiros. Todo lo demás es del gerente: registrar, editar y eliminar clientes, asignar saldo, tarjetas, usuarios y configuración. El servidor comprueba lo mismo.
 - En la base de datos los roles se llaman `master` (gerente) y `operator` (vendedor).
 - Con conexión, el servidor autoriza cada retiro. Si dos teléfonos intentan gastar el mismo saldo a la vez, solo pasa uno y el otro recibe el aviso.
+- Si el servidor rechaza un retiro por falta de saldo, el teléfono muestra el saldo del servidor, vuelve a descargar los movimientos y quita los que allí ya no existen.
+- No borres filas a mano en la base de datos: los teléfonos no se enteran y siguen mostrando el saldo anterior hasta que se les rechaza un retiro. Los clientes se eliminan desde la app.
 - Sin conexión se usa el último saldo conocido. Si dos teléfonos cobran así el mismo saldo, queda negativo y la app lo avisa.
 - Un movimiento no se edita ni se borra suelto: se corrige con otro movimiento. Solo desaparece al eliminar a su cliente.
 
