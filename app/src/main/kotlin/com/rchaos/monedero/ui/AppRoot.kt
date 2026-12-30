@@ -194,9 +194,10 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 composable("home") {
                     val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
                     val recent by remember(me.isMaster) { vm.wallet.recent(5, onlyOut = !me.isMaster) }.collectAsStateWithLifecycle(emptyList())
+                    val seen by vm.wallet.lastOnline.collectAsStateWithLifecycle(null)
                     val today = Dates.startOfToday()
                     val totals by remember(today) { vm.wallet.totals(today) }.collectAsStateWithLifecycle(DayTotals(0, 0, 0) to null)
-                    HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals.first, recent, me.isMaster, totals.second), go, vm::logout, ui.busy, ui.error, vm::resetTotals)
+                    HomeScreen(HomeState(me.name, sync.online, outbox.count { it.error == null }, outbox.count { it.error != null }, clients.count { it.balance < 0 }, totals.first, recent, me.isMaster, totals.second, seen), go, vm::logout, ui.busy, ui.error, vm::resetTotals)
                 }
                 composable("clients") {
                     val clients by vm.wallet.clients.collectAsStateWithLifecycle(emptyList())
@@ -301,7 +302,8 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 }
                 composable("sync") {
                     val last by vm.wallet.lastSync.collectAsStateWithLifecycle(null)
-                    SyncScreen(sync, last, outbox, nav::popBackStack) { vm.dismiss(it) }
+                    val seen by vm.wallet.lastOnline.collectAsStateWithLifecycle(null)
+                    SyncScreen(sync, last, seen, outbox, nav::popBackStack) { vm.dismiss(it) }
                 }
             }
         }

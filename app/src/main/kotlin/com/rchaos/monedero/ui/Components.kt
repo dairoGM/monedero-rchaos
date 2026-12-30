@@ -38,8 +38,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +79,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import com.rchaos.monedero.R
 import com.rchaos.monedero.data.ClientRow
 import com.rchaos.monedero.data.Exchange
@@ -227,6 +234,16 @@ fun CheckRow(text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
 fun NetStatus(online: Boolean, text: String = if (online) "En línea" else "Sin conexión", off: Color = C.Out) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     val color = if (online) C.In else off
     Box(Modifier.size(8.dp).clip(CircleShape).background(color)); T(text, 13, color, W6)
+}
+
+/** Cuando hubo conexion por ultima vez. Con conexion es la hora actual, que avanza sola. */
+@Composable
+fun LastOnline(online: Boolean, last: Long?, modifier: Modifier = Modifier, size: Int = 13, color: Color = C.Muted, clock: () -> Long = System::currentTimeMillis) {
+    var now by remember { mutableLongStateOf(clock()) }
+    val owner = LocalLifecycleOwner.current
+    // Al volver a la app se pone al dia enseguida: con el telefono dormido la espera se detiene.
+    if (online) LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { now = clock(); delay(60_000 - now % 60_000) } } }
+    T("Última conexión: " + ((if (online) now else last)?.let(Dates::dayTime)?.replaceFirstChar { it.lowercase() } ?: "nunca"), size, color, modifier = modifier)
 }
 
 @Composable

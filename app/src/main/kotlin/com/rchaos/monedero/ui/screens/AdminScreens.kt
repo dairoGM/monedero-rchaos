@@ -217,7 +217,7 @@ fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, on
 }
 
 @Composable
-fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onBack: () -> Unit, onDismiss: (String) -> Unit) = Page {
+fun SyncScreen(s: SyncState, last: Long?, seen: Long?, outbox: List<OutboxEntity>, onBack: () -> Unit, onDismiss: (String) -> Unit) = Page {
     val waiting = outbox.filter { it.error == null }; val bad = outbox.filter { it.error != null }
     Header("Conexión", onBack); Gap(18.dp)
     val (title, text) = when {
@@ -233,6 +233,7 @@ fun SyncScreen(s: SyncState, last: Long?, outbox: List<OutboxEntity>, onBack: ()
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (s.syncing) CircularProgressIndicator(color = C.Gold) else Icn(if (!s.online) Ic.Offline else if (!good) Ic.Warn else if (waiting.isNotEmpty()) Ic.Clock else Ic.Check, if (good && waiting.isEmpty()) C.In else C.Gold, 46.dp)
             Gap(12.dp); H(title, 21); Gap(6.dp); T(text, 15, C.Muted, align = TextAlign.Center); Gap(10.dp)
+            LastOnline(s.online, seen, size = 14, color = C.Text); Gap(4.dp)
             T("Última sincronización: " + (last?.let(Dates::dayTime)?.replaceFirstChar { it.lowercase() } ?: "nunca"), 14, align = TextAlign.Center)
         }
     }

@@ -77,22 +77,22 @@ import com.rchaos.monedero.data.RecentRow
 import com.rchaos.monedero.data.Receipt
 import com.rchaos.monedero.ui.*
 
-data class HomeState(val name: String, val online: Boolean, val pending: Int, val rejected: Int, val negatives: Int, val totals: DayTotals, val recent: List<RecentRow>, val isMaster: Boolean = false, val since: Long? = null)
+data class HomeState(val name: String, val online: Boolean, val pending: Int, val rejected: Int, val negatives: Int, val totals: DayTotals, val recent: List<RecentRow>, val isMaster: Boolean = false, val since: Long? = null, val seen: Long? = null)
 
 @Composable
 fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: Boolean = false, error: String? = null, onReset: () -> Unit = {}) = Page(inBar = true) {
     var ask by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23)
-            // Lleva a lo que esta en espera o fue rechazado.
-            Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Ver la conexión") { go("sync") }.padding(vertical = 8.dp)) {
-                if (s.online && s.pending > 0) NetStatus(true, "En línea, ${plural(s.pending, "cambio", "cambios")} en espera") else NetStatus(s.online)
-            }
-        }
+        Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23) }
         if (s.isMaster) { IconBtn(Ic.Gear, "Configuración", { go("settings") }, border = C.Line); Spacer(Modifier.width(8.dp)) }
         IconBtn(Ic.Exit, "Cerrar sesión", onLogout, border = C.Line)
     }
-    Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(8.dp)) {
+    // Lleva a lo que esta en espera o fue rechazado.
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Ver la conexión") { go("sync") }.padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+        if (s.online && s.pending > 0) NetStatus(true, "En línea, ${plural(s.pending, "cambio", "cambios")} en espera") else NetStatus(s.online)
+        LastOnline(s.online, s.seen)
+    }
+    Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
         if (!s.online) Banner(Ic.Offline, if (s.pending == 0) "Sin conexión. Puedes seguir trabajando" else "Sin conexión: ${plural(s.pending, "cambio", "cambios")} en espera", { go("sync") })
         if (s.rejected > 0) Banner(Ic.Warn, "${plural(s.rejected, "cambio", "cambios")} por revisar", { go("sync") }, C.Out, C.OutTint)
         if (s.isMaster && s.negatives > 0) Banner(Ic.Warn, "${plural(s.negatives, "cliente", "clientes")} con saldo negativo", { go("clients") }, C.Out, C.OutTint)

@@ -55,8 +55,12 @@ class SyncManager(private val context: Context, private val engine: SyncEngine, 
                     if (fresh) request()
                 }
                 override fun onLost(network: Network) {
-                    synchronized(networks) { validated -= network }
-                    if (synchronized(networks) { networks -= network; networks.isEmpty() }) _state.update { it.copy(online = false) }
+                    val worked = synchronized(networks) { validated.remove(network) }
+                    if (synchronized(networks) { networks -= network; networks.isEmpty() }) {
+                        // Hasta ahora habia internet, aunque la ultima sincronizacion sea de hace un rato.
+                        if (worked && _state.value.online) scope.launch { engine.seen() }
+                        _state.update { it.copy(online = false) }
+                    }
                 }
             }
         )
@@ -92,7 +96,7 @@ class SyncManager(private val context: Context, private val engine: SyncEngine, 
         } catch (e: AppError.Offline) {
             _state.value = SyncState(online = false); false
         } catch (e: AppError) {
-            _state.value = SyncState(online = true, error = e.message); true
+            _state.value = SyncState(online = true, error = e.message); engine.seen(); true
         } finally {
             _state.update { it.copy(syncing = false) }
         }

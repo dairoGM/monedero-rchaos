@@ -47,9 +47,12 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
             val again = apply(run, res)
             if (!again && !res.more && run.size == pending.size) break
         }
-        dao.putMeta(MetaEntity(LAST_SYNC, System.currentTimeMillis()))
+        dao.putMeta(MetaEntity(LAST_SYNC, System.currentTimeMillis())); seen()
         !blocked
     }
+
+    /** Anota que en este momento hay conexion. */
+    suspend fun seen() = dao.putMeta(MetaEntity(LAST_ONLINE, System.currentTimeMillis()))
 
     private fun List<OutboxEntity>.json(by: String?) = JsonArray().also { arr ->
         forEach { op ->
@@ -104,6 +107,7 @@ class SyncEngine(private val api: Api, private val db: WalletDb, private val ses
     companion object {
         const val CURSOR = "cursor"
         const val LAST_SYNC = "last_sync"
+        const val LAST_ONLINE = "last_online"
         const val OPENING_FEE = "opening_fee"
         const val OPENING_USD = "opening_usd"
         const val OPENING_RATE = "opening_rate"

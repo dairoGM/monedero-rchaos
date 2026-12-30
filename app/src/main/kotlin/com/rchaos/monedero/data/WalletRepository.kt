@@ -29,6 +29,8 @@ class WalletRepository(private val db: WalletDb, private val session: SessionSto
     val clients: Flow<List<ClientRow>> = dao.clients()
     val outbox = dao.outbox()
     val lastSync = dao.metaFlow(SyncEngine.LAST_SYNC)
+    /** Ultima vez que hubo conexion. Al actualizar la app aun no esta anotada: vale la ultima sincronizacion. */
+    val lastOnline: Flow<Long?> = combine(dao.metaFlow(SyncEngine.LAST_ONLINE), lastSync) { seen, sync -> seen ?: sync }
     val lastRate = dao.lastRate()
     val opening: Flow<OpeningDefaults> = combine(dao.metaFlow(SyncEngine.OPENING_USD), dao.metaFlow(SyncEngine.OPENING_FEE), dao.metaFlow(SyncEngine.OPENING_RATE)) { usd, fee, rate ->
         OpeningDefaults().let { OpeningDefaults(usd ?: it.usd, fee ?: it.fee, rate) }
