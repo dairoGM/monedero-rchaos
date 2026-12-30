@@ -26,6 +26,8 @@ data class UserDto(
 ) {
     /** En la base los roles siguen siendo "master" (gerente) y "operator" (vendedor). */
     val isMaster get() = role == "master"
+    /** La cuenta master no se puede desactivar. El servidor comprueba lo mismo. */
+    val isProtected get() = username == "master"
     val roleName get() = if (isMaster) "Gerente" else "Vendedor"
 }
 

@@ -68,6 +68,7 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 - Al eliminar un cliente se borran para siempre sus datos, sus tarjetas y todos sus movimientos, en los teléfonos y en el servidor. El saldo se pierde, lo suyo deja de contar en los totales y sus tarjetas quedan libres para otro. En el servidor solo queda su identificador interno, sin ningún dato, para que los demás teléfonos también lo borren.
 - Formato del código: `RC-000148-7K2M`. Se define en `CardCode`, en `app/src/main/kotlin/com/rchaos/monedero/data/Core.kt`.
 - El vendedor lee tarjetas, consulta clientes y retira saldo; ve solo los retiros. Todo lo demás es del gerente: registrar, editar y eliminar clientes, asignar saldo, tarjetas, usuarios y configuración. El servidor comprueba lo mismo.
+- La cuenta con usuario `master` no se puede desactivar. Las de otros gerentes, sí.
 - En la base de datos los roles se llaman `master` (gerente) y `operator` (vendedor).
 - Con conexión, el servidor autoriza cada retiro. Si dos teléfonos intentan gastar el mismo saldo a la vez, solo pasa uno y el otro recibe el aviso.
 - Si el servidor rechaza un retiro por falta de saldo, el teléfono muestra el saldo del servidor, vuelve a descargar los movimientos y quita los que allí ya no existen.
@@ -123,6 +124,7 @@ Las imágenes de cada pantalla quedan en `capturas/`.
 En la app, como gerente: **Tarjetas → Generar**, en la barra inferior. Las nuevas quedan seleccionadas; «Exportar» guarda en la galería, en `Tarjetas RCHAOS`, una imagen PNG por tarjeta con el anverso arriba y el reverso debajo. Cada cara mide 83.729 × 53.915 mm: 2160 × 1391 píxeles, unos 655 ppp. Entre las dos hay una franja blanca de 80 píxeles, unos 3.1 mm.
 
 - La numeración empieza en la 000101: de la 000001 a la 000100 son el primer lote, hecho con `tarjetas/generar.mjs`. No aparecen en la lista de la app, pero funcionan igual.
+- Un número de tarjeta no se repite nunca, aunque se borren tarjetas o clientes: el servidor lleva la cuenta aparte.
 - No uses `generar.mjs` para lotes nuevos: la app no conoce esos códigos y podría repetir el número.
 - El arte original es algo más alto que esa medida: la app recorta unos 0.9 mm de fondo por arriba y por abajo, sin deformarlo.
 - Imprime al 100 %, sin ajustar a la página. Las medidas van anotadas en el PNG: si se envía por WhatsApp como foto, se pierden; envíalo como documento.

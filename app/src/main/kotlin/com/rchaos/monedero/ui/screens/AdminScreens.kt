@@ -210,7 +210,8 @@ fun UserFormScreen(u: UserDto?, isMe: Boolean, busy: Boolean, error: String?, on
         ErrorLine(error)
         if (u != null && !isMe) {
             Gap(12.dp)
-            if (u.active) GhostButton("Desactivar usuario", { onSave(u.name, u.username, u.role, false, "") }, icon = Ic.Ban, color = C.Out, border = androidx.compose.ui.graphics.Color.Transparent, enabled = !busy)
+            if (u.active && u.isProtected) T("El usuario master no se puede desactivar.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+            else if (u.active) GhostButton("Desactivar usuario", { onSave(u.name, u.username, u.role, false, "") }, icon = Ic.Ban, color = C.Out, border = androidx.compose.ui.graphics.Color.Transparent, enabled = !busy)
             else GhostButton("Reactivar usuario", { onSave(u.name, u.username, u.role, true, "") }, icon = Ic.Check, color = C.In, enabled = !busy)
         }
     }

@@ -165,6 +165,13 @@ class SincronizacionTest {
         assertTrue(a.auth.createCards(2).none { it in codes })
     }
 
+    @Test fun elUsuarioMasterNoSeDesactiva() = runBlocking {
+        val (a, b) = pair(role = "master")
+        val m = b.auth.users().first { it.username == "master" }; assertTrue(m.isProtected)
+        rejects("El usuario master no se puede desactivar") { b.auth.saveUser(m.id, m.name, m.username, m.role, false, null) }
+        assertTrue(a.engine.sync()); assertTrue(b.auth.users().first { it.id == m.id }.active)
+    }
+
     @Test fun cambiosDeUnUsuarioDesactivadoLosEnviaElGerente() = runBlocking {
         val (a, b) = pair(role = "master")
         val id = b.wallet.createClient("Ana", "Ruiz", "RC-000001-AAAA"); b.wallet.addMovement(id, true, 100_00, "")

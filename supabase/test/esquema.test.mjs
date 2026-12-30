@@ -195,3 +195,24 @@ await rpc('app_save_user', { ...u, p_active: true });
 for (let i = 0; i < 8; i++) assert.match((await rpc('app_login', { p_username: 'oper', p_password: 'mala' })).error, /incorrectos/);
 assert.match((await rpc('app_login', { p_username: 'oper', p_password: 'nueva-oper' })).error, /Demasiados/);
 ok('desactivar cierra sesiones; 8 fallos bloquean 5 minutos');
+
+await rpc('app_save_user', { p_token: M.token, p_id: null, p_name: 'Otro', p_username: 'otro', p_role: 'master', p_active: true, p_password: 'clave-otro' });
+const G = await rpc('app_login', { p_username: 'otro', p_password: 'clave-otro' }); const m = { p_token: G.token, p_id: M.user.id, p_name: 'Master Uno', p_username: 'master', p_role: 'master', p_password: null };
+await falla(rpc('app_save_user', { ...m, p_active: false }), /master no se puede desactivar/); await sync(M.token);
+assert.deepEqual((({ name, active }) => [name, active])(await rpc('app_save_user', { ...m, p_active: true })), ['Master Uno', true]);
+// Otro gerente si se puede desactivar.
+assert.equal((await rpc('app_save_user', { ...m, p_token: M.token, p_id: G.user.id, p_name: 'Otro', p_username: 'otro', p_active: false })).active, false);
+ok('la cuenta master no se desactiva; otro gerente sí');
+
+// Los numeros no vuelven atras aunque se borren las tarjetas, a mano o al eliminar a su cliente.
+const numero = async () => Number((await tarjetas(1))[0].slice(3, 9)), ultimo = await numero();
+await db.exec('delete from public.issued_cards; delete from public.cards');
+assert.equal(await numero(), ultimo + 1);
+const h = id(); r = await sync(M.token, [op('client_create', { id: h, first_name: 'Hugo', last_name: 'Paz' }), op('card_assign', { code: 'RC-000900-ABCD', client_id: h }), op('card_assign', { code: 'RC-999002-ABCD', client_id: h }), op('client_delete', { id: h })]);
+assert.ok(r.results.every(x => x.ok), JSON.stringify(r.results)); await db.exec('delete from public.issued_cards');
+assert.equal(await numero(), 901); assert.deepEqual((await tarjetas(3)).map(x => Number(x.slice(3, 9))), [902, 903, 904]);
+await assert.rejects(db.transaction(async tx => { await tx.exec('set local role anon'); await tx.query("select setval('public.card_number_seq', 1)"); }), /permission denied/);
+// Al aplicar la migracion sigue desde la mayor que haya.
+const previa = await crearBd({ '013_numeros_de_tarjeta.sql': d => d.exec("insert into public.issued_cards (code, number) values ('RC-000140-ABCD', 140)") });
+assert.equal(Number((await previa.db.query('select last_value from public.card_number_seq')).rows[0].last_value), 140);
+ok('un número de tarjeta no se repite nunca, aunque se borren tarjetas o clientes');
