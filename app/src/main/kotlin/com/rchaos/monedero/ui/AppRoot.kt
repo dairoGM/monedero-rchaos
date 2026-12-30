@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.rchaos.monedero.BuildConfig
 import com.rchaos.monedero.data.AppError
 import com.rchaos.monedero.data.AuthRepository
 import com.rchaos.monedero.data.CardLookup
@@ -299,6 +301,14 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 composable("settings") {
                     val opening by vm.wallet.opening.collectAsStateWithLifecycle(null)
                     opening?.let { o -> SettingsScreen(o, ui.busy, ui.error, nav::popBackStack) { d -> vm.saveOpening(d) { nav.popBackStack() } } }
+                }
+                composable("apps") {
+                    val context = LocalContext.current; val scope = rememberCoroutineScope()
+                    var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf<String?>(null) }
+                    AppsScreen(BuildConfig.VERSION_NAME, BuildConfig.CLIENT_VERSION, busy, error, nav::popBackStack) {
+                        busy = true; error = null
+                        scope.launch { try { ClientApp.share(context, ClientApp.prepare(context)) } catch (e: AppError) { error = e.message } finally { busy = false } }
+                    }
                 }
                 composable("sync") {
                     val last by vm.wallet.lastSync.collectAsStateWithLifecycle(null)

@@ -19,6 +19,23 @@ val supabase = Properties().apply {
     f.inputStream().use { load(it) }
 }
 
+// La app de los clientes va dentro de esta, para compartirla. Es un proyecto aparte, en la carpeta de al lado.
+val clientProject = rootProject.file("../Monedero-RChaos-Cliente")
+val clientVersion = clientProject.resolve("package.json").takeIf { it.exists() }?.let { Regex("\"version\": \"([^\"]+)\"").find(it.readText())?.groupValues?.get(1) }
+    ?: error("Falta el proyecto de la app de clientes en $clientProject.")
+
+abstract class BundleClientApp : DefaultTask() {
+    @get:InputFiles abstract val apk: ConfigurableFileCollection
+    @get:OutputDirectory abstract val out: DirectoryProperty
+    @TaskAction fun copy() {
+        val f = apk.singleFile
+        if (!f.exists()) error("Falta ${f.name}: ejecuta «npm run apk -- --real» en ${f.parent}.")
+        f.copyTo(out.file("mi-monedero.apk").get().asFile, overwrite = true)
+    }
+}
+val bundleClientApp = tasks.register<BundleClientApp>("bundleClientApp") { apk.from(clientProject.resolve("MiMonederoRChaos-$clientVersion.apk")) }
+androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(bundleClientApp, BundleClientApp::out) } }
+
 android {
     namespace = "com.rchaos.monedero"
     compileSdk = 36
@@ -27,8 +44,9 @@ android {
         applicationId = "com.rchaos.monedero"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.8.7"
+        versionCode = 22
+        versionName = "1.8.8"
+        buildConfigField("String", "CLIENT_VERSION", "\"$clientVersion\"")
         buildConfigField("String", "SUPABASE_URL", "\"${supabase.getProperty("url")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${supabase.getProperty("key")}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

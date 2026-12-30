@@ -105,6 +105,14 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: B
     }
     TotalsPanel(s.totals, s.since, if (s.isMaster) ({ ask = true }) else null, busy)
     ErrorLine(error)
+    Row(
+        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface).border(1.dp, C.Line, RoundedCornerShape(20.dp)).clickable(role = Role.Button) { go("apps") }.padding(14.dp, 12.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically
+    ) {
+        MoveIcon(Ic.Share, C.Gold)
+        Column(Modifier.weight(1f)) { T("App para clientes", 15, weight = W6); T("Compartir y ver la versión", 13, C.Muted) }
+        Icn(Ic.Next, C.Muted, 16.dp)
+    }
     H(if (s.isMaster) "Últimos movimientos" else "Últimos retiros", 16, Modifier.padding(top = 18.dp))
     if (s.recent.isEmpty()) T((if (s.isMaster) "Todavía no hay movimientos." else "Todavía no hay retiros.") + " Lee una tarjeta para empezar.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
     s.recent.forEach { m -> MovementLine(m.isIn, m.name, Dates.dayTime(m.at), m.cents, null, m.status) { go("client/${m.clientId}") } }

@@ -15,6 +15,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.
 - **Usuarios:** gerentes y vendedores. El gerente crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
 - **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. En Inicio se ve si hay conexión y la fecha y hora de la última vez que la hubo, que con conexión es la hora actual; al tocar ese estado aparece lo que está en espera y lo que el servidor rechazó.
+- **App para clientes:** desde Inicio, el gerente y el vendedor comparten la app con la que cada cliente consulta su saldo ([monedero-rchaos-cliente](https://github.com/dairoGM/monedero-rchaos-cliente)). Ahí se ve también la versión de las dos apps.
 
 ## Tecnología
 
@@ -80,13 +81,14 @@ La primera entrada en cada teléfono necesita internet. Después se puede entrar
 
 1. Instala JDK 17 o superior y el SDK de Android, con su ruta en `local.properties`.
 2. Copia `supabase.properties.example` como `supabase.properties` y pon la dirección y la clave pública de tu proyecto de Supabase.
-3. Compila:
+3. Pon al lado de esta carpeta el proyecto de la app de clientes, en `Monedero-RChaos-Cliente`, y crea su APK con `npm run apk -- --real`. Va dentro de esta para poder compartirla.
+4. Compila:
 
 ```
 ./gradlew assembleRelease
 ```
 
-La APK queda en `app/build/outputs/apk/release/`. Para una versión nueva, sube `versionCode` y `versionName` en `app/build.gradle.kts`.
+La APK queda en `app/build/outputs/apk/release/`. Para una versión nueva, sube `versionCode` y `versionName` en `app/build.gradle.kts`. Si cambia la app de clientes, vuelve a compilar esta: si no, se sigue compartiendo la versión anterior.
 
 ### Clave de firma
 

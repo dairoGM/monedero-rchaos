@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rchaos.monedero.R
 import com.rchaos.monedero.data.Check
 import com.rchaos.monedero.data.ClientRow
@@ -257,4 +258,22 @@ fun SyncScreen(s: SyncState, last: Long?, seen: Long?, outbox: List<OutboxEntity
         }
     }
     Gap(20.dp); T("La sincronización es automática: al hacer un cambio, al volver la conexión y cada minuto.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+}
+
+/** Compartir la app de los clientes, y la versión de las dos. */
+@Composable
+fun AppsScreen(own: String, client: String, busy: Boolean, error: String?, onBack: () -> Unit, onShare: () -> Unit) = Page {
+    Header("Aplicaciones", onBack); Gap(18.dp)
+    Panel(border = C.GoldLine, pad = 24.dp) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(painterResource(R.drawable.logo), null, Modifier.width(104.dp)); Gap(10.dp)
+            T("RCHAO’S", 22, C.Gold, W7, spacing = 1.sp); Gap(4.dp); T("Mi monedero", 16); Gap(4.dp); T("Versión $client", 13, C.Muted); Gap(16.dp)
+            T("La app de tus clientes: leen su tarjeta, escriben su PIN y ven su saldo y sus movimientos.", 14, C.Muted, align = TextAlign.Center); Gap(20.dp)
+            GoldButton("Compartir", onShare, icon = Ic.Share, busy = busy)
+        }
+    }
+    ErrorLine(error)
+    Gap(12.dp); T("Envía el archivo para instalarla en teléfonos Android. No sirve para iPhone.", 14, C.Muted, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
+    Gap(28.dp); H("Esta aplicación", 16); Gap(12.dp)
+    Panel { Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { T("Monedero RCHAO’S", 15, weight = W6, modifier = Modifier.weight(1f)); T("Versión $own", 14, C.Muted) } }
 }

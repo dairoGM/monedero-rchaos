@@ -52,6 +52,19 @@ class RecorridoTest {
     private val exported = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     private fun none(vararg texts: String) = texts.forEach { rule.onAllNodes(hasText(it)).assertCountEquals(0); rule.onAllNodes(hasContentDescription(it)).assertCountEquals(0) }
 
+    /** FileProvider solo entiende carpetas separadas con «/». En Windows se usa su configuración real, comparada como archivos. */
+    private fun lendOnWindows(app: Application) {
+        if (java.io.File.separatorChar == '/') return
+        val provider = androidx.core.content.FileProvider::class.java; val authority = "${app.packageName}.compartir"
+        val real = provider.declaredMethods.first { it.name == "getPathStrategy" }.apply { isAccessible = true }.let { m -> m.invoke(null, *arrayOf<Any>(app, authority, 0).copyOf(m.parameterCount)) }
+        val roots = real.javaClass.getDeclaredField("mRoots").apply { isAccessible = true }.get(real) as Map<*, *>
+        val type = Class.forName("${provider.name}\$PathStrategy")
+        val fake = java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, _, args ->
+            val f = (args[0] as java.io.File).canonicalFile; Uri.parse("content://$authority/${roots.entries.single { it.value == f.parentFile }.key}/${f.name}")
+        }
+        @Suppress("UNCHECKED_CAST") (provider.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<String, Any>)[authority] = fake
+    }
+
     @Test fun deLaPrimeraCuentaAlCambioDeTarjeta() {
         val url = System.getProperty("monedero.url2").orEmpty(); assumeTrue(url.isNotEmpty())
         (URL(url + "__reset").openConnection() as HttpURLConnection).run { requestMethod = "POST"; doOutput = true; outputStream.close(); responseCode }
@@ -127,5 +140,15 @@ class RecorridoTest {
         icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); see("63,824.50"); none("Asignar saldo", "Editar cliente", "Mostrar PIN"); shot("44-cliente-vendedor")
         tap("Retirar"); keys("24.50"); tap("Siguiente"); see("Autorizar retiro"); keys("9135"); see("Retiro registrado"); tap("Volver al cliente"); see("63,800.00")
         tap("Ver historial"); see("Total retirado"); none("Total asignado", "Asignaciones"); icon("Volver"); tap("Inicio"); see("Retiros de hoy"); see("24.50")
+        // Compartir la app de clientes: presta el archivo entero, y se puede instalar.
+        lendOnWindows(app)
+        tap("App para clientes"); see("Versión ${BuildConfig.VERSION_NAME}"); see("Versión ${BuildConfig.CLIENT_VERSION}"); tap("Compartir")
+        var chooser: android.content.Intent? = null
+        rule.waitUntil(20_000) { chooser = generateSequence { org.robolectric.Shadows.shadowOf(app).nextStartedActivity }.firstOrNull { it.action == android.content.Intent.ACTION_CHOOSER }; chooser != null }
+        val sent = androidx.core.content.IntentCompat.getParcelableExtra(chooser!!, android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        val uri = androidx.core.content.IntentCompat.getParcelableExtra(sent, android.content.Intent.EXTRA_STREAM, Uri::class.java)!!
+        assertEquals("content://${app.packageName}.compartir/apps/MiMonederoRChaos-${BuildConfig.CLIENT_VERSION}.apk", uri.toString())
+        val apk = app.packageManager.getPackageArchiveInfo(java.io.File(app.cacheDir, "compartir/${uri.lastPathSegment}").path, 0)
+        assertEquals("com.rchaos.mimonedero" to BuildConfig.CLIENT_VERSION, apk?.packageName to apk?.versionName)
     }
 }
