@@ -14,7 +14,7 @@ const M = await rpc('app_register_first', { p_name: 'Master', p_username: 'Maste
 await falla(rpc('app_register_first', { p_name: 'X', p_username: 'otro', p_password: 'clave-otro1' }), /ya existe/);
 ok('solo se crea un primer gerente');
 
-for (const t of ['app_users', 'app_sessions', 'clients', 'cards', 'movements', 'app_settings', 'issued_cards', 'deleted_clients'])
+for (const t of ['app_users', 'app_sessions', 'clients', 'cards', 'movements', 'app_settings', 'issued_cards', 'deleted_clients', 'client_access'])
   await falla(db.transaction(async x => { await x.exec('set local role anon'); await x.query(`select * from ${t}`); }), /permission denied/);
 await falla(rpc('app_auth', { p_token: M.token }), /permission denied/);
 await falla(rpc('app_apply_op', { u: null, op: {} }), /permission denied/);
@@ -216,3 +216,40 @@ await assert.rejects(db.transaction(async tx => { await tx.exec('set local role 
 const previa = await crearBd({ '013_numeros_de_tarjeta.sql': d => d.exec("insert into public.issued_cards (code, number) values ('RC-000140-ABCD', 140)") });
 assert.equal(Number((await previa.db.query('select last_value from public.card_number_seq')).rows[0].last_value), 140);
 ok('un número de tarjeta no se repite nunca, aunque se borren tarjetas o clientes');
+
+// Consulta del cliente (Mi Monedero): tarjeta y PIN, sin sesion.
+const ver = (p_code, p_pin) => rpc('app_client_view', { p_code, p_pin }), ka = id(), K = 'RC-000950-ABCD', T0 = Date.now() - 9e6;
+const deK = (type, cents, at, x = {}) => mov(ka, type, cents, { card_code: K, at, ...x });
+r = await sync(M.token, [op('client_create', { id: ka, first_name: 'Karla', last_name: 'Díaz', pin: '4827', at: T0 }), op('card_assign', { code: K, client_id: ka }),
+  deK('in', 200000, T0 + 1000, { usd_cents: 250, rate_cents: 80000, note: 'nota interna' }), deK('out', 50050, T0 + 2000)]);
+assert.ok(r.results.every(x => x.ok), JSON.stringify(r.results));
+const cursor = r.cursor; let v = await ver(' rc-000950-abcd ', '4827');
+assert.equal(v.status, 'ok'); assert.deepEqual([v.view.name, v.view.since, v.view.balance], ['Karla Díaz', T0, 149950]);
+assert.deepEqual(v.view.movements.map(x => [x.type, x.cents, x.balance, x.usd_cents, x.rate_cents]), [['out', 50050, 149950, null, null], ['in', 200000, 200000, 250, 80000]]);
+assert.doesNotMatch(JSON.stringify(v), /"4827"|nota interna|Master|phone/);
+// Consultar no cambia nada que los telefonos tengan que descargar.
+r = await sync(M.token, [], cursor); assert.deepEqual([r.cursor, r.clients.length, r.cards.length, r.movements.length], [cursor, 0, 0, 0]);
+assert.deepEqual([await ver('RC-000951-ABCD', '4827'), await ver(null, null)], [{ status: 'inactive' }, { status: 'inactive' }]);
+ok('el cliente ve su saldo con tarjeta y PIN, sin datos internos');
+
+for (const left of [4, 3]) assert.deepEqual(await ver(K, '0000'), { status: 'wrong', left });
+assert.equal((await ver(K, '4827')).status, 'ok'); // Acertar pone la cuenta a cero.
+const fallos = async () => { for (const left of [4, 3, 2, 1]) assert.deepEqual(await ver(K, left === 2 ? null : '0000'), { status: 'wrong', left }); return ver(K, '0000'); };
+const pasa = () => db.query("update public.client_access set locked_until = now() - interval '1 second' where client_id = $1", [ka]);
+for (const minutes of [15, 30, 60, 120, 240, 480, 960, 1440, 1440]) { assert.deepEqual(await fallos(), { status: 'locked', minutes }); assert.equal((await ver(K, '4827')).status, 'locked'); await pasa(); }
+assert.equal((await ver(K, '4827')).status, 'ok');
+// Bloqueada la consulta, los retiros siguen. Un PIN nuevo la desbloquea; cambiar otro dato, no.
+const cambiaK = (x) => op('client_update', { id: ka, first_name: 'Karla', last_name: 'Díaz', active: true, ...x });
+await fallos(); r = await sync(M.token, [deK('out', 100, Date.now()), cambiaK({ phone: '+5353676370' })]); assert.ok(r.results.every(x => x.ok)); assert.equal((await ver(K, '4827')).status, 'locked');
+r = await sync(M.token, [cambiaK({ pin: '9135' })]); assert.ok(r.results[0].ok); assert.deepEqual(await ver(K, '4827'), { status: 'wrong', left: 4 }); assert.equal((await ver(K, '9135')).view.balance, 149850);
+ok('la consulta se pausa cada 5 fallos, cada vez más tiempo; los retiros siguen');
+
+// Tarjeta sustituida, cliente desactivado, sin PIN y eliminado.
+r = await sync(M.token, [op('card_assign', { code: 'RC-000952-ABCD', client_id: ka })]); assert.ok(r.results[0].ok);
+assert.equal((await ver(K, '9135')).status, 'inactive'); assert.equal((await ver('RC-000952-ABCD', '9135')).status, 'ok');
+await sync(M.token, [cambiaK({ active: false })]); assert.equal((await ver('RC-000952-ABCD', '9135')).status, 'inactive'); await sync(M.token, [cambiaK()]);
+await db.query('update public.clients set pin = null where id = $1', [ka]); assert.deepEqual(await ver('RC-000952-ABCD', ''), { status: 'no_pin' });
+await db.query("update public.clients set pin = '9135' where id = $1", [ka]); await ver('RC-000952-ABCD', '0000');
+r = await sync(M.token, [op('client_delete', { id: ka })]); assert.ok(r.results[0].ok, JSON.stringify(r.results)); assert.equal((await ver('RC-000952-ABCD', '9135')).status, 'inactive');
+assert.equal((await db.query('select 1 from public.client_access where client_id = $1', [ka])).rows.length, 0);
+ok('sin consulta para tarjetas anuladas, clientes desactivados, sin PIN o eliminados');
