@@ -19,6 +19,7 @@ import com.rchaos.monedero.ui.CardExporter
 import com.rchaos.monedero.ui.MonederoTheme
 import com.rchaos.monedero.ui.CardSound
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,6 +77,12 @@ class RecorridoTest {
         val vm = AppViewModel(AuthRepository(api, session), WalletRepository(db, session), SyncManager(app, SyncEngine(api, db, session), session), { heard += it }, CardExporter(app) { name, png -> exported[name] = png; Uri.parse("content://prueba/$name") })
         fun heard(vararg s: CardSound) { assertEquals(s.toList(), heard); heard.clear() }
         fun shot(n: String) = rule.onRoot().captureRoboImage(System.getProperty("monedero.shots") + "/$n.png")
+        /** Lo que se ofrece compartir. */
+        fun chosen(): android.content.Intent {
+            var chooser: android.content.Intent? = null
+            rule.waitUntil(20_000) { chooser = generateSequence { org.robolectric.Shadows.shadowOf(app).nextStartedActivity }.firstOrNull { it.action == android.content.Intent.ACTION_CHOOSER }; chooser != null }
+            return androidx.core.content.IntentCompat.getParcelableExtra(chooser!!, android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        }
         /** La pantalla entera, con el menú abierto encima. */
         fun screen(n: String) = captureScreenRoboImage(System.getProperty("monedero.shots") + "/$n.png")
         rule.setContent { MonederoTheme { AppRoot(vm) } }
@@ -146,10 +153,9 @@ class RecorridoTest {
         tap("Ver historial"); see("Total retirado"); none("Total asignado", "Asignaciones"); icon("Volver"); tap("Inicio"); see("Retiros de hoy"); see("24.50")
         // Compartir la app de clientes: presta el archivo entero, y se puede instalar.
         lendOnWindows(app)
-        icon("Menú"); tap("App para clientes"); see("Versión ${BuildConfig.VERSION_NAME}"); see("Versión ${BuildConfig.CLIENT_VERSION}"); tap("Compartir")
-        var chooser: android.content.Intent? = null
-        rule.waitUntil(20_000) { chooser = generateSequence { org.robolectric.Shadows.shadowOf(app).nextStartedActivity }.firstOrNull { it.action == android.content.Intent.ACTION_CHOOSER }; chooser != null }
-        val sent = androidx.core.content.IntentCompat.getParcelableExtra(chooser!!, android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        icon("Menú"); tap("App para clientes"); see("Versión ${BuildConfig.VERSION_NAME}"); see("Versión ${BuildConfig.CLIENT_VERSION}")
+        tap("Compartir para iPhone"); assertTrue(chosen().getStringExtra(android.content.Intent.EXTRA_TEXT)!!.contains("https://dairogm.github.io/monedero-rchaos-cliente/"))
+        tap("Compartir para Android"); val sent = chosen()
         val uri = androidx.core.content.IntentCompat.getParcelableExtra(sent, android.content.Intent.EXTRA_STREAM, Uri::class.java)!!
         assertEquals("content://${app.packageName}.compartir/apps/MiMonederoRChaos-${BuildConfig.CLIENT_VERSION}.apk", uri.toString())
         val apk = app.packageManager.getPackageArchiveInfo(java.io.File(app.cacheDir, "compartir/${uri.lastPathSegment}").path, 0)

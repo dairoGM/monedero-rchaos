@@ -305,7 +305,7 @@ private fun Main(vm: AppViewModel, ui: UiState, me: UserDto) {
                 composable("apps") {
                     val context = LocalContext.current; val scope = rememberCoroutineScope()
                     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf<String?>(null) }
-                    AppsScreen(BuildConfig.VERSION_NAME, BuildConfig.CLIENT_VERSION, busy, error, nav::popBackStack) {
+                    AppsScreen(BuildConfig.VERSION_NAME, BuildConfig.CLIENT_VERSION, busy, error, nav::popBackStack, { ClientApp.shareLink(context) }) {
                         busy = true; error = null
                         scope.launch { try { ClientApp.share(context, ClientApp.prepare(context)) } catch (e: AppError) { error = e.message } finally { busy = false } }
                     }

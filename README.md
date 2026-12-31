@@ -15,7 +15,7 @@ Aplicación Android para un negocio que entrega a sus clientes una tarjeta físi
 - **Clientes:** listado con búsqueda, edición, cambio de tarjeta por pérdida o daño, y eliminación.
 - **Usuarios:** gerentes y vendedores. El gerente crea cuentas, las desactiva y ve quién está conectado o cuándo entró por última vez.
 - **Sincronizar:** automático, sin botones. Cada cambio se guarda primero en el teléfono y se envía al momento o cuando vuelve la conexión. En Inicio se ve si hay conexión y la fecha y hora de la última vez que la hubo, que con conexión es la hora actual; al tocar ese estado aparece lo que está en espera y lo que el servidor rechazó.
-- **App para clientes:** desde el menú de Inicio, el gerente y el vendedor comparten la app con la que cada cliente consulta su saldo ([monedero-rchaos-cliente](https://github.com/dairoGM/monedero-rchaos-cliente)). Ahí se ve también la versión de las dos apps.
+- **App para clientes:** desde el menú de Inicio, el gerente y el vendedor comparten la app con la que cada cliente consulta su saldo ([monedero-rchaos-cliente](https://github.com/dairoGM/monedero-rchaos-cliente)). Para Android se envía el archivo; para iPhone, el enlace. Ahí se ve también la versión de las dos apps.
 
 ## Tecnología
 

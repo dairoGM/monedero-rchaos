@@ -13,6 +13,9 @@ import java.io.IOException
 
 /** La app de los clientes viaja dentro de esta (ver bundleClientApp en build.gradle.kts). */
 object ClientApp {
+    /** La misma app como página: es la versión para iPhone. La publica el proyecto Monedero-RChaos-Cliente. */
+    const val LINK = "https://dairogm.github.io/monedero-rchaos-cliente/"
+
     /** Saca el archivo a la caché, que es de donde se puede prestar a otra app. */
     suspend fun prepare(context: Context): Uri = withContext(Dispatchers.IO) {
         try {
@@ -32,4 +35,8 @@ object ClientApp {
         Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive").putExtra(Intent.EXTRA_STREAM, apk)
             .putExtra(Intent.EXTRA_TEXT, "Mi monedero RCHAO’S: consulta tu saldo con tu tarjeta y tu PIN. Abre el archivo para instalarla.")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Compartir la app para clientes"))
+
+    fun shareLink(context: Context) = context.startActivity(Intent.createChooser(
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Mi monedero RCHAO’S: consulta tu saldo con tu tarjeta y tu PIN.\n\n$LINK\n\nPara instalarla en tu iPhone, abre el enlace en Safari, toca Compartir y elige «Añadir a pantalla de inicio»."),
+        "Compartir el enlace para iPhone"))
 }

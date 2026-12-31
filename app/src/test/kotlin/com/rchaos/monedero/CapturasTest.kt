@@ -67,7 +67,7 @@ private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "17-editar-cliente" to { EditClientScreen(yan, emptySet(), false, null, {}, { _, _ -> }, {}, {}) },
     "18-usuarios" to { bar("users") { UsersScreen(UsersState(users), {}, {}, {}) } }, "19-usuario" to { UserFormScreen(null, false, false, null, {}) { _, _, _, _, _ -> } },
     "60-usuario-master" to { UserFormScreen(users[0].copy(username = "master"), false, false, null, {}) { _, _, _, _, _ -> } },
-    "62-aplicaciones" to { AppsScreen("1.8.9", "1.2.3", false, null, {}) {} },
+    "62-aplicaciones" to { AppsScreen("1.8.10", "1.2.3", false, null, {}, {}) {} },
     "20-sincronizar" to { SyncScreen(SyncState(online = false), now - 95_000_000, now - 93_600_000, queue, {}) {} },
     "25-asignar-lleno" to { DepositScreen(yan.copy(balance = 45_125_00), 950_00, false, null, {}, { _, _, _ -> }, "50") },
     "58-asignar-autorizar" to { DepositScreen(yan, 950_00, false, null, {}, { _, _, _ -> }, "50", "48") },

@@ -44,8 +44,8 @@ android {
         applicationId = "com.rchaos.monedero"
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.8.9"
+        versionCode = 24
+        versionName = "1.8.10"
         buildConfigField("String", "CLIENT_VERSION", "\"$clientVersion\"")
         buildConfigField("String", "SUPABASE_URL", "\"${supabase.getProperty("url")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${supabase.getProperty("key")}\"")
