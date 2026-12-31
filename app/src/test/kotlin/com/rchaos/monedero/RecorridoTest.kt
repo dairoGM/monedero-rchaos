@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.rchaos.monedero.data.*
 import com.rchaos.monedero.ui.AppRoot
 import com.rchaos.monedero.ui.AppViewModel
@@ -75,6 +76,8 @@ class RecorridoTest {
         val vm = AppViewModel(AuthRepository(api, session), WalletRepository(db, session), SyncManager(app, SyncEngine(api, db, session), session), { heard += it }, CardExporter(app) { name, png -> exported[name] = png; Uri.parse("content://prueba/$name") })
         fun heard(vararg s: CardSound) { assertEquals(s.toList(), heard); heard.clear() }
         fun shot(n: String) = rule.onRoot().captureRoboImage(System.getProperty("monedero.shots") + "/$n.png")
+        /** La pantalla entera, con el menú abierto encima. */
+        fun screen(n: String) = captureScreenRoboImage(System.getProperty("monedero.shots") + "/$n.png")
         rule.setContent { MonederoTheme { AppRoot(vm) } }
 
         see("Crea la cuenta del gerente")
@@ -117,7 +120,7 @@ class RecorridoTest {
         type("Nombre y apellidos", "Ernesto"); type("Usuario", "gerente"); type("Contraseña inicial", "corta"); tap("Crear usuario")
         see("Escribe también los apellidos"); see("Ese usuario ya existe"); see("al menos 8 caracteres"); shot("24-usuario-errores")
         type("Nombre y apellidos", "Ernesto Ruiz"); type("Usuario", "ernesto"); type("Contraseña inicial", "clave-ernesto"); tap("Crear usuario"); see("Ernesto Ruiz")
-        tap("Inicio"); tap("En línea"); see("Todo al día"); see("La sincronización es automática"); see("Última conexión: hoy, "); icon("Volver"); icon("Configuración")
+        tap("Inicio"); tap("En línea"); see("Todo al día"); see("La sincronización es automática"); see("Última conexión: hoy, "); icon("Volver"); icon("Menú"); see("App para clientes"); screen("63-menu"); tap("Configuración")
         type("Porcentaje de apertura", "120"); see("menor que 100"); type("Porcentaje de apertura", "7.5"); type("Importe inicial", "20"); shot("29-configuracion-sin-tasa"); type("Tasa de cambio", "960"); see("17,760.00 CUP"); tap("Guardar cambios")
         see("Últimos movimientos"); icon("Leer tarjeta"); code("RC-000200-ABCD"); tap("Asignar saldo"); see("960 CUP"); keys("10"); see("9,600.00 CUP"); see("Siguiente"); shot("33-asignar-tasa-propuesta"); icon("Volver"); see("Saldo disponible"); heard.clear(); tap("Inicio")
         see("70.00"); see("64,125.00"); see("300.50"); icon("Reiniciar totales"); see("Los saldos y el historial no cambian"); rule.onNode(isDialog()).captureRoboImage(System.getProperty("monedero.shots") + "/34-reiniciar.png"); tap("Reiniciar"); see("Desde las"); gone("64,125.00"); shot("35-totales-reiniciados"); see("Últimos movimientos")
@@ -130,11 +133,12 @@ class RecorridoTest {
         tap("Marcar impresas"); see("3 tarjetas generadas, 0 por imprimir"); tap("Por imprimir"); see("No queda ninguna"); tap("Impresas")
         val first = exported.keys.min().removeSuffix(".png"); val line = hasText(first, substring = true) and hasClickAction(); wait(line); rule.onNode(line).performClick()
         see("Anverso"); see("impresa el"); tap("Quitar marca de impresa"); see("Libre, por imprimir"); tap("Exportar imagen"); see("1 imagen guardada"); icon("Volver"); see("3 tarjetas generadas, 1 por imprimir"); tap("Inicio")
-        see("Últimos movimientos"); icon("Cerrar sesión")
+        see("Últimos movimientos"); icon("Menú"); tap("Cerrar sesión")
         see("Iniciar sesión"); type("Usuario", "ernesto"); type("Contraseña", "clave-ernesto"); tap("Entrar")
         see("Crea tu contraseña"); type("Contraseña actual", "clave-ernesto"); type("Contraseña nueva", "nueva-ernesto"); type("Repite la contraseña nueva", "nueva-ernesto"); tap("Guardar y continuar")
         // El vendedor solo retira.
         see("Hola, Ernesto"); see("Retiros de hoy"); see("Desde las"); see("Yaneisy Morales Peña"); none("Configuración", "Reiniciar totales", "Usuarios", "Tarjetas", "Asignado", "Recibido"); shot("43-inicio-vendedor")
+        icon("Menú"); see("Cerrar sesión"); none("Configuración"); screen("64-menu-vendedor"); tap("App para clientes"); see("Aplicaciones"); icon("Volver")
         tap("Clientes"); see("1 cliente activo"); none("Nuevo"); rule.onAllNodes(hasText("Saldo total", substring = true)).assertCountEquals(0)
         icon("Leer tarjeta"); code(first); see("Tarjeta sin cliente"); see("Solo el gerente puede asignarla"); icon("Volver")
         icon("Leer tarjeta"); code("RC-000200-ABCD"); see("Saldo disponible"); see("63,824.50"); none("Asignar saldo", "Editar cliente", "Mostrar PIN"); shot("44-cliente-vendedor")
@@ -142,7 +146,7 @@ class RecorridoTest {
         tap("Ver historial"); see("Total retirado"); none("Total asignado", "Asignaciones"); icon("Volver"); tap("Inicio"); see("Retiros de hoy"); see("24.50")
         // Compartir la app de clientes: presta el archivo entero, y se puede instalar.
         lendOnWindows(app)
-        tap("App para clientes"); see("Versión ${BuildConfig.VERSION_NAME}"); see("Versión ${BuildConfig.CLIENT_VERSION}"); tap("Compartir")
+        icon("Menú"); tap("App para clientes"); see("Versión ${BuildConfig.VERSION_NAME}"); see("Versión ${BuildConfig.CLIENT_VERSION}"); tap("Compartir")
         var chooser: android.content.Intent? = null
         rule.waitUntil(20_000) { chooser = generateSequence { org.robolectric.Shadows.shadowOf(app).nextStartedActivity }.firstOrNull { it.action == android.content.Intent.ACTION_CHOOSER }; chooser != null }
         val sent = androidx.core.content.IntentCompat.getParcelableExtra(chooser!!, android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!

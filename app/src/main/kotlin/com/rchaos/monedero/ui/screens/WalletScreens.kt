@@ -1,6 +1,7 @@
 package com.rchaos.monedero.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rchaos.monedero.R
@@ -84,8 +88,7 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: B
     var ask by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { T(Dates.today(), 14, C.Muted); H("Hola, ${s.name.substringBefore(' ')}", 23) }
-        if (s.isMaster) { IconBtn(Ic.Gear, "Configuración", { go("settings") }, border = C.Line); Spacer(Modifier.width(8.dp)) }
-        IconBtn(Ic.Exit, "Cerrar sesión", onLogout, border = C.Line)
+        HomeMenu(s.isMaster, go, onLogout)
     }
     // Lleva a lo que esta en espera o fue rechazado.
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Ver la conexión") { go("sync") }.padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
@@ -105,18 +108,25 @@ fun HomeScreen(s: HomeState, go: (String) -> Unit, onLogout: () -> Unit, busy: B
     }
     TotalsPanel(s.totals, s.since, if (s.isMaster) ({ ask = true }) else null, busy)
     ErrorLine(error)
-    Row(
-        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.Surface).border(1.dp, C.Line, RoundedCornerShape(20.dp)).clickable(role = Role.Button) { go("apps") }.padding(14.dp, 12.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically
-    ) {
-        MoveIcon(Ic.Share, C.Gold)
-        Column(Modifier.weight(1f)) { T("App para clientes", 15, weight = W6); T("Compartir y ver la versión", 13, C.Muted) }
-        Icn(Ic.Next, C.Muted, 16.dp)
-    }
     H(if (s.isMaster) "Últimos movimientos" else "Últimos retiros", 16, Modifier.padding(top = 18.dp))
     if (s.recent.isEmpty()) T((if (s.isMaster) "Todavía no hay movimientos." else "Todavía no hay retiros.") + " Lee una tarjeta para empezar.", 14, C.Muted, modifier = Modifier.padding(top = 8.dp))
     s.recent.forEach { m -> MovementLine(m.isIn, m.name, Dates.dayTime(m.at), m.cents, null, m.status) { go("client/${m.clientId}") } }
     if (ask) Confirm("¿Reiniciar los totales de hoy?", "Vuelven a cero en todos los teléfonos y cuentan desde este momento. Los saldos y el historial no cambian.\n\nNo se puede deshacer.", "Reiniciar", { ask = false; onReset() }, { ask = false })
+}
+
+/** Menú de Inicio. La configuración es solo del gerente. */
+@Composable
+private fun HomeMenu(isMaster: Boolean, go: (String) -> Unit, onLogout: () -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    @Composable fun item(ic: Ic, label: String, onClick: () -> Unit) = DropdownMenuItem(
+        { T(label, 15, weight = W6) }, { open = false; onClick() }, Modifier.height(54.dp), leadingIcon = { Icn(ic, C.Gold, 21.dp) }, contentPadding = PaddingValues(start = 18.dp, end = 26.dp))
+    IconBtn(Ic.Menu, "Menú", { open = true }, border = C.Line)
+    DropdownMenu(open, { open = false }, offset = DpOffset(0.dp, 8.dp), shape = RoundedCornerShape(18.dp), containerColor = C.Surface, border = BorderStroke(1.dp, C.Line)) {
+        item(Ic.Share, "App para clientes") { go("apps") }
+        if (isMaster) item(Ic.Gear, "Configuración") { go("settings") }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = C.Line)
+        item(Ic.Exit, "Cerrar sesión", onLogout)
+    }
 }
 
 /** Totales del día: los USD recibidos como cifra principal y debajo el movimiento en CUP. Sin [onReset], para el vendedor, solo los retiros. */
